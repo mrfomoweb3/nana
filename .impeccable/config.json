@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "gradient-text",
+        "value": "*",
+        "files": [
+          "apps/web/app/globals.css"
+        ],
+        "createdAt": "2026-11-30T11:06:22.064Z",
+        "reason": "Matches the user-supplied UI inspo: hero/section headlines fade white to grey; display headings only"
+      }
+    ]
+  }
+}

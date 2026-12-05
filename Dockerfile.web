@@ -1,0 +1,14 @@
+# Nana website + public origin (proxies /api, /mcp, /.well-known to the server). Build context: repo root.
+FROM node:24-slim
+RUN corepack enable
+WORKDIR /app
+COPY . .
+RUN pnpm install --frozen-lockfile
+# Rewrites and static pages read these at build time (Railway passes service variables as build args).
+ARG NANA_API_URL
+ARG APP_URL
+ENV NANA_API_URL=$NANA_API_URL APP_URL=$APP_URL NEXT_TELEMETRY_DISABLED=1
+RUN pnpm --filter "./packages/*" build && pnpm --filter @nana/web build
+ENV NODE_ENV=production
+WORKDIR /app/apps/web
+CMD ["sh", "-c", "node_modules/.bin/next start -p ${PORT:-3000}"]

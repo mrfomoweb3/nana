@@ -1,0 +1,17 @@
+node_modules
+dist
+.next
+.turbo
+coverage
+.env
+.env.*
+!.env.example
+*.keypair.json
+keys/
+.DS_Store
+
+# Local-only
+.vscode/
+assets.svg
+*.tsbuildinfo
+next-env.d.ts

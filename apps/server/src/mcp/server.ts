@@ -1,0 +1,49 @@
+/** Builds one McpServer per request, scoped to the signed-in user (§8). */
+import { readFileSync, existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { McpServer } from "@modelcontextprotocol/server";
+import { RESOURCE_MIME_TYPE, registerAppResource } from "@modelcontextprotocol/ext-apps/server";
+import { SERVER_INSTRUCTIONS } from "@nana/copy";
+import { visibleTools, type ToolName } from "@nana/core";
+import type { Deps } from "../deps.js";
+import type { Session } from "../session.js";
+import { register, widgetUri, type ToolDef, type WidgetName } from "./define.js";
+import { analyzeChartTool, brainRecordTool } from "./tools/chart.js";
+import { getMarketTool, listMarketsTool } from "./tools/markets.js";
+import { startTool } from "./tools/start.js";
+
+const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string };
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const TOOLS: ToolDef<any>[] = [startTool, listMarketsTool, getMarketTool, analyzeChartTool, brainRecordTool];
+
+const WIDGETS: WidgetName[] = ["market-card", "chart-card", "quote-card", "portfolio-card", "lesson-card", "leaderboard-card", "receipt-card"];
+const widgetDir = fileURLToPath(new URL("../../../widgets/dist/", import.meta.url));
+const widgetFile = (w: WidgetName) => `${widgetDir}${w}.html`;
+
+export function buildServer(d: Deps, s: Session): McpServer {
+  const server = new McpServer({ name: "nana", version: pkg.version }, { instructions: SERVER_INSTRUCTIONS });
+  const allowed = new Set<ToolName>(visibleTools(s.type, d.env));
+  const available = new Set(WIDGETS.filter((w) => existsSync(widgetFile(w))));
+
+  for (const w of available) {
+    registerAppResource(server, w, widgetUri(w), { mimeType: RESOURCE_MIME_TYPE, description: `Nana ${w}` }, async () => ({
+      contents: [
+        {
+          uri: widgetUri(w),
+          mimeType: RESOURCE_MIME_TYPE,
+          text: readFileSync(widgetFile(w), "utf8"),
+          _meta: { ui: { csp: { connectDomains: [d.env.APP_URL], resourceDomains: [] } } },
+        },
+      ],
+    }));
+  }
+
+  for (const t of TOOLS) {
+    if (!allowed.has(t.name)) continue; // §8: child sessions never even see real-money tools
+    register(server, t, { d, s }, t.widget ? available.has(t.widget) : false);
+  }
+  return server;
+}
+
+export const registeredToolNames = () => TOOLS.map((t) => t.name);

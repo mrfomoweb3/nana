@@ -1,0 +1,20 @@
+# Never ship secrets or local state
+**/.env
+**/.env.*
+!**/.env.example
+**/*.keypair.json
+keys/
+# Rebuilt inside the image
+**/node_modules
+**/dist
+**/.next
+**/.turbo
+coverage
+# Local-only
+.git
+.claude
+.vscode
+.impeccable
+apps/web/heads-src
+assets.svg
+docs/
