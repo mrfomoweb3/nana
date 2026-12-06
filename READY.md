@@ -92,6 +92,17 @@ Do them in this order. One branch and one pull request per task.
 - Every MCP tool needs a zod schema, annotations, text plus `structuredContent`, and plain-language errors.
 - **No secrets** in code, logs, tests, commits or pull requests. Each person uses their **own** `.env` and their own devnet keys (`scripts/keys-new.ts`). Never commit `.env*` (except `.env.example`) or anything from `~/nana-keys/`.
 - Git: branch from the latest `main` (`git pull` first), keep pull requests small, and **never push to `main`** or force-push someone else's branch. Rebase on `main` before asking for review. The owner merges.
+- Exact git flow for every task:
+  ```bash
+  git checkout main && git pull                 # always start from the latest main
+  git checkout -b feat/leaderboard              # one branch per task (names in §3 / §4)
+  # …work, run: pnpm lint && pnpm typecheck && pnpm test
+  git add <your files only> && git commit -m "leaderboard: GET /api/leaderboard + get_leaderboard tool"
+  git fetch origin && git rebase origin/main    # pick up the other side's merged work
+  git push -u origin feat/leaderboard
+  gh pr create --base main --fill               # open a pull request; the owner reviews and merges
+  ```
+  Never `git push origin main`, never `git push --force` to a branch that isn't yours, never merge your own pull request.
 - Devnet SOL is limited: each market costs about 0.028 SOL. Locally keep `KEEPER_ENABLED=false`, and create markets only through the test scripts.
 - Don't deploy. Don't change Railway settings.
 
