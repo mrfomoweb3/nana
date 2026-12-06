@@ -11,7 +11,7 @@ import { createAssociatedTokenAccountIdempotentInstruction, createTransferInstru
 import { LIMITS } from "@nana/config";
 import { CU, buildSwapIxs, buyDirection, demoKeypair, keypairFromEnv, outputAta, sellDirection, simulateSwapQuote, toVersionedTx, tokenAmountFromData, type MarketAccount } from "@nana/chain";
 import { applySlippage, checkSpend, swapFee, utcDay } from "@nana/core";
-import { and, desc, eq, gte, inArray, learnTopups, markets, sql, trades, wallets } from "@nana/db";
+import { and, desc, eq, gte, inArray, learnTopups, lte, markets, sql, trades, wallets } from "@nana/db";
 import { codeFromPmAmmError, type ErrorCode } from "@nana/copy";
 import type { Deps } from "../deps.js";
 import { fetchLive } from "./markets.js";
@@ -106,12 +106,12 @@ export async function topUp(d: Deps, userId: string): Promise<{ added: bigint; s
 async function learnMarket(d: Deps, marketId: string) {
   const [m] = await d.db.select().from(markets).where(eq(markets.id, marketId)).limit(1);
   if (!m || m.network !== "devnet") throw new LearnError("NOT_FOUND");
-  if (m.status !== "open" || d.now() >= m.closesAt) throw new LearnError("MARKET_EXPIRED");
+  if (m.status !== "open" || d.now().getTime() >= m.closesAt.getTime() - LIMITS.tradeCutoffMs) throw new LearnError("MARKET_EXPIRED");
   const account = (await d.pm.devnet.program.account.market.fetch(new PublicKey(m.marketPda))) as MarketAccount;
   return { m, account };
 }
 
-async function spentToday(d: Deps, userId: string): Promise<bigint> {
+export async function spentToday(d: Deps, userId: string): Promise<bigint> {
   const start = new Date(`${utcDay(d.now())}T00:00:00Z`);
   const [r] = await d.db
     .select({ s: sql<string>`coalesce(sum(case when ${trades.usdcIn} > 0 then ${trades.usdcIn} else 0 end), 0)` })
@@ -138,7 +138,7 @@ export async function quoteLearnBuy(d: Deps, userId: string, marketId: string, s
 
 export type LearnReceipt = LearnQuote & { sig: string; balanceAfter: bigint };
 
-export async function placeLearnBuy(d: Deps, userId: string, marketId: string, side: "yes" | "no", amountIn: bigint): Promise<LearnReceipt> {
+export async function placeLearnBuy(d: Deps, userId: string, marketId: string, side: "yes" | "no", amountIn: bigint, intentId?: string): Promise<LearnReceipt> {
   const open = await openPositionCount(d, userId);
   const check = checkSpend({ mode: "learn", kind: "prediction", amount: amountIn, spentToday: await spentToday(d, userId), openPositions: open, pendingIntents: 0, dailyCap: LIMITS.learn.daily });
   if (!check.ok) throw new LearnError(check.code, check.vars);
@@ -161,7 +161,7 @@ export async function placeLearnBuy(d: Deps, userId: string, marketId: string, s
     throw new LearnError(/SlippageExceeded|0x1771/.test(String(err)) ? "PRICE_MOVED" : "RPC_BUSY");
   }
   const got = (await tokenBalance(d, outAta)) - before;
-  await d.db.insert(trades).values({ userId, mode: "learn", marketId, side, usdcIn: amountIn, sharesOut: got, fee: quote.fee, price: String(Number(amountIn) / Number(got)), txSig: sig });
+  await d.db.insert(trades).values({ userId, mode: "learn", marketId, side, intentId: intentId ?? null, usdcIn: amountIn, sharesOut: got, fee: quote.fee, price: String(Number(amountIn) / Number(got)), txSig: sig });
   return { ...quote, sharesOut: got, avgPrice: Number(amountIn) / Number(got), sig, balanceAfter: await demoBalance(d, keypair.publicKey) };
 }
 
@@ -237,7 +237,7 @@ export async function learnPositions(d: Deps, userId: string): Promise<Position[
   return out.sort((a, b) => a.closesAt.localeCompare(b.closesAt));
 }
 
-async function openPositionCount(d: Deps, userId: string): Promise<number> {
+export async function openPositionCount(d: Deps, userId: string): Promise<number> {
   const [r] = await d.db
     .select({ n: sql<number>`count(distinct (${trades.marketId}, ${trades.side}))` })
     .from(trades)
@@ -256,9 +256,27 @@ export async function activity(d: Deps, userId: string, limit = 50) {
     .limit(limit);
 }
 
+/** Pay one user's winning shares in one resolved market (treasury pays the fee). Recorded as kind "claim". */
+async function claimOne(d: Deps, m: { id: string; marketPda: string }, account: MarketAccount, userId: string, outcome: "yes" | "no"): Promise<{ sig: string; received: bigint } | null> {
+  const t = treasury(d);
+  const { keypair } = await demoWallet(d, userId);
+  const winAta = await outputAta(d.conn.devnet, buyDirection(outcome), account, keypair.publicKey);
+  const shares = await tokenBalance(d, winAta);
+  if (shares === 0n) return null;
+  const usdcAta = ata(demoMint(d), keypair.publicKey);
+  const before = await tokenBalance(d, usdcAta);
+  const ix = await d.pm.devnet.ix.claimWinnings({ signer: keypair.publicKey, market: new PublicKey(m.marketPda) });
+  const { tx } = await toVersionedTx(d.conn.devnet, t.publicKey, [ComputeBudgetProgram.setComputeUnitLimit({ units: CU.DEFAULT }), ix]);
+  tx.sign([t, keypair]);
+  const sig = await sendAndConfirmRawTransaction(d.conn.devnet, Buffer.from(tx.serialize()), { commitment: "confirmed" });
+  const received = (await tokenBalance(d, usdcAta)) - before;
+  await d.db.insert(trades).values({ userId, mode: "learn", marketId: m.id, side: outcome, kind: "claim", usdcIn: -received, sharesOut: -shares, fee: 0n, price: "1", txSig: sig });
+  return { sig, received };
+}
+
 /**
  * Learn auto-claim after settlement (§5.3): every user who traded the winning side and still holds its shares
- * gets paid by the pm-AMM's claim instruction (treasury pays the fee). Recorded as kind "claim".
+ * gets paid by the pm-AMM's claim instruction.
  */
 export async function claimLearnWinnings(d: Deps, marketId: string, outcome: "yes" | "no"): Promise<number> {
   const [m] = await d.db.select().from(markets).where(eq(markets.id, marketId)).limit(1);
@@ -268,27 +286,98 @@ export async function claimLearnWinnings(d: Deps, marketId: string, outcome: "ye
     .selectDistinct({ userId: trades.userId })
     .from(trades)
     .where(and(eq(trades.marketId, marketId), eq(trades.mode, "learn"), eq(trades.side, outcome)));
-  const t = treasury(d);
   let paid = 0;
   for (const { userId } of holders) {
     try {
-      const { keypair } = await demoWallet(d, userId);
-      const winAta = await outputAta(d.conn.devnet, buyDirection(outcome), account, keypair.publicKey);
-      const shares = await tokenBalance(d, winAta);
-      if (shares === 0n) continue;
-      const usdcAta = ata(demoMint(d), keypair.publicKey);
-      const before = await tokenBalance(d, usdcAta);
-      const ix = await d.pm.devnet.ix.claimWinnings({ signer: keypair.publicKey, market: new PublicKey(m.marketPda) });
-      const { tx } = await toVersionedTx(d.conn.devnet, t.publicKey, [ComputeBudgetProgram.setComputeUnitLimit({ units: CU.DEFAULT }), ix]);
-      tx.sign([t, keypair]);
-      const sig = await sendAndConfirmRawTransaction(d.conn.devnet, Buffer.from(tx.serialize()), { commitment: "confirmed" });
-      const received = (await tokenBalance(d, usdcAta)) - before;
-      await d.db.insert(trades).values({ userId, mode: "learn", marketId, side: outcome, kind: "claim", usdcIn: -received, sharesOut: -shares, fee: 0n, price: "1", txSig: sig });
-      paid++;
+      if (await claimOne(d, m, account, userId, outcome)) paid++;
     } catch (err) {
       d.log.error({ marketId, userId, err: String(err).slice(0, 300) }, "learn claim failed");
     }
   }
   if (paid) d.log.info({ marketId, paid }, "learn winnings paid");
   return paid;
+}
+
+/** claim_winnings: pay anything this user won that the automatic payout missed. Safe to repeat. */
+export async function claimForUser(d: Deps, userId: string): Promise<{ marketId: string; question: string; received: bigint; sig: string }[]> {
+  const rows = await d.db
+    .selectDistinct({ id: markets.id, question: markets.question, marketPda: markets.marketPda, outcome: markets.outcome })
+    .from(trades)
+    .innerJoin(markets, eq(markets.id, trades.marketId))
+    .where(and(eq(trades.userId, userId), eq(trades.mode, "learn"), eq(markets.status, "resolved"), sql`${trades.side} = ${markets.outcome}::text`));
+  const out: { marketId: string; question: string; received: bigint; sig: string }[] = [];
+  for (const m of rows) {
+    if (m.outcome !== "yes" && m.outcome !== "no") continue;
+    const account = (await d.pm.devnet.program.account.market.fetch(new PublicKey(m.marketPda))) as MarketAccount;
+    const r = await claimOne(d, m, account, userId, m.outcome);
+    if (r) out.push({ marketId: m.id, question: m.question, ...r });
+  }
+  return out;
+}
+
+export type LearnResult = {
+  marketId: string;
+  question: string;
+  side: "yes" | "no";
+  status: "won" | "lost" | "waiting";
+  /** Demo dollars put in (buys), taken out early (sells) and paid at settlement (claims). */
+  cost: bigint;
+  sold: bigint;
+  paid: bigint;
+  pnl: bigint;
+  closesAt: string;
+  outcome: "yes" | "no" | null;
+  claimSig: string | null;
+  resolveSig: string | null;
+  evidence: { price: number; publishTime: number; strike: number; url: string } | null;
+};
+
+/** "Did I win?": every market this user traded that has closed, newest first, with payout and proof. */
+export async function learnResults(d: Deps, userId: string, limit = 10): Promise<LearnResult[]> {
+  const rows = await d.db
+    .select({
+      marketId: trades.marketId,
+      side: trades.side,
+      cost: sql<string>`coalesce(sum(case when ${trades.kind} = 'buy' then ${trades.usdcIn} else 0 end), 0)`,
+      sold: sql<string>`coalesce(sum(case when ${trades.kind} = 'sell' then -${trades.usdcIn} else 0 end), 0)`,
+      paid: sql<string>`coalesce(sum(case when ${trades.kind} = 'claim' then -${trades.usdcIn} else 0 end), 0)`,
+      claimSig: sql<string | null>`max(case when ${trades.kind} = 'claim' then ${trades.txSig} end)`,
+      question: markets.question,
+      closesAt: markets.closesAt,
+      status: markets.status,
+      outcome: markets.outcome,
+      resolveSig: markets.resolveSig,
+      evidence: markets.evidence,
+    })
+    .from(trades)
+    .innerJoin(markets, eq(markets.id, trades.marketId))
+    .where(and(eq(trades.userId, userId), eq(trades.mode, "learn"), lte(markets.closesAt, d.now())))
+    .groupBy(trades.marketId, trades.side, markets.question, markets.closesAt, markets.status, markets.outcome, markets.resolveSig, markets.evidence)
+    .orderBy(desc(markets.closesAt))
+    .limit(limit);
+  return rows
+    .filter((r) => r.marketId && (r.side === "yes" || r.side === "no"))
+    .map((r) => {
+      const side = r.side as "yes" | "no";
+      const outcome = r.outcome === "yes" || r.outcome === "no" ? r.outcome : null;
+      const cost = BigInt(r.cost);
+      const sold = BigInt(r.sold);
+      const paid = BigInt(r.paid);
+      const ev = r.evidence as { price?: number; publishTime?: number; strike?: number; url?: string } | null;
+      return {
+        marketId: r.marketId!,
+        question: r.question,
+        side,
+        status: r.status !== "resolved" || !outcome ? "waiting" : outcome === side ? "won" : "lost",
+        cost,
+        sold,
+        paid,
+        pnl: paid + sold - cost,
+        closesAt: r.closesAt.toISOString(),
+        outcome,
+        claimSig: r.claimSig,
+        resolveSig: r.resolveSig,
+        evidence: ev && typeof ev.price === "number" && typeof ev.publishTime === "number" ? { price: ev.price, publishTime: ev.publishTime, strike: Number(ev.strike), url: String(ev.url ?? "") } : null,
+      } satisfies LearnResult;
+    });
 }

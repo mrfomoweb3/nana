@@ -16,18 +16,19 @@ function readMode(requested: "learn" | "real" | undefined, { s, d }: ToolCtx): "
 export const listMarketsTool = defineTool({
   name: "list_markets",
   title: "List markets",
-  description: "List open prediction markets Nana runs. Learn mode uses demo money on devnet; Real uses USDC on mainnet.",
+  description: "List Nana's prediction markets: hourly \"Will SOL/BTC/ETH be above $X at HH:00 UTC?\" markets with live odds. Learn mode = demo money on Solana devnet.",
   kind: "read",
   widget: "market-card",
   input: z.object({
     mode: modeArg.optional().describe("Which catalogue to show; default learn"),
+    asset: z.enum(["SOL", "BTC", "ETH"]).optional().describe("Only this coin's markets"),
     category: z.enum(["crypto", "sports", "news", "culture", "all"]).optional().describe("Filter by topic; default all"),
     status: z.enum(["open", "closing_soon", "resolved"]).optional().describe("open (default), closing_soon (next 6 hours) or resolved"),
     limit: z.number().int().min(1).max(20).optional().describe("How many to show, 1–20; default 10"),
   }),
   async run(a, ctx) {
     const mode = readMode(a.mode, ctx);
-    const items = await listMarkets(ctx.d, networkFor(mode), { category: a.category ?? "all", status: a.status ?? "open", limit: a.limit ?? 10 });
+    const items = await listMarkets(ctx.d, networkFor(mode), { category: a.category ?? "all", ...(a.asset ? { asset: a.asset } : {}), status: a.status ?? "open", limit: a.limit ?? 10 });
     const markets = items.map((x) => summarize(x.row, x.live));
     const lines = markets.length
       ? markets.map((m) => `• ${m.question} — YES ${m.yesPct === null ? "?" : `${m.yesPct}%`} · ends ${m.closesAt.slice(0, 16).replace("T", " ")} UTC [${m.id}]`)

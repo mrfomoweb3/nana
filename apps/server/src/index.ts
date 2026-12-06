@@ -8,12 +8,16 @@ import { requireMcpAuth } from "@better-auth/mcp";
 import { oauthProviderAuthServerMetadata } from "@better-auth/oauth-provider";
 import { emailSignInEnabled, makeAuth } from "./auth.js";
 import { meRouter } from "./api/me.js";
+import { marketsRouter } from "./api/markets.js";
 import { startKeeper } from "./jobs/keeper.js";
 import { sql } from "@nana/db";
 import { buildDeps } from "./deps.js";
 import { buildServer } from "./mcp/server.js";
 import { loadSession } from "./session.js";
 import { buildPayTx, intentSummary, reportSubmitted, UUID_V4 } from "./services/intents.js";
+import { confirmLearnIntent, requoteIntent } from "./services/trade-links.js";
+import { LearnError } from "./services/learn.js";
+import { errorText } from "@nana/copy";
 
 const d = buildDeps();
 const auth = makeAuth(d.env, d.db, d.log);
@@ -76,6 +80,7 @@ app.use(express.json({ limit: "64kb" }));
 
 // The signed-in person's dashboard (session cookie).
 app.use("/api", meRouter(d, auth));
+app.use("/api", marketsRouter(d));
 
 /** What the login page can offer. */
 app.get("/api/login-options", (_req: ExpressReq, res: ExpressRes) => {
@@ -120,6 +125,39 @@ app.post("/api/intents/:id/submitted", async (req: ExpressReq, res: ExpressRes) 
   const body = (req.body ?? {}) as { signature?: unknown; account?: unknown };
   const r = await reportSubmitted(d, String(req.params.id), body.signature, body.account);
   res.status(r.http).json({ ok: r.http === 200, ...(r.code ? { code: r.code } : {}) });
+});
+
+// ---- Learn trade links (/t/:id, PRD M3): re-quote on load and before confirming; confirm places the one trade.
+const learnFail = (res: ExpressRes, err: unknown) => {
+  if (err instanceof LearnError) {
+    const http = err.code === "NOT_FOUND" ? 404 : err.code === "INTENT_EXPIRED" ? 410 : err.code === "INTENT_USED" ? 409 : err.code === "INTERNAL" ? 500 : 422;
+    const vars = Object.fromEntries(Object.entries(err.vars).map(([k, v]) => [k, String(v)]));
+    return void res.status(http).json({ code: err.code, message: errorText(err.code, vars) });
+  }
+  d.log.error({ err: String(err).slice(0, 300) }, "trade link");
+  res.status(500).json({ code: "INTERNAL", message: errorText("INTERNAL") });
+};
+app.post("/api/t/:id/quote", async (req: ExpressReq, res: ExpressRes) => {
+  noStore(res);
+  if (badId(req, res)) return;
+  try {
+    res.json(await requoteIntent(d, String(req.params.id)));
+  } catch (err) {
+    learnFail(res, err);
+  }
+});
+app.post("/api/t/:id/confirm", async (req: ExpressReq, res: ExpressRes) => {
+  noStore(res);
+  if (badId(req, res)) return;
+  if (d.env.TRADING_PAUSED) return void res.status(503).json({ code: "PAUSED", message: errorText("PAUSED") });
+  const seen = (req.body as { seenShares?: unknown } | undefined)?.seenShares;
+  if (seen !== undefined && (typeof seen !== "string" || !/^\d{1,20}$/.test(seen))) return void res.status(400).json({ code: "BAD_AMOUNT", message: errorText("BAD_AMOUNT") });
+  try {
+    const r = await confirmLearnIntent(d, String(req.params.id), typeof seen === "string" ? BigInt(seen) : null);
+    res.status(r.ok ? 200 : 409).json(r.ok ? r : { ...r, message: errorText("PRICE_MOVED") });
+  } catch (err) {
+    learnFail(res, err);
+  }
 });
 
 // Solana Pay transaction request: wallets call these from anywhere, so CORS is open (spec requirement).

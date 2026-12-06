@@ -2,9 +2,10 @@ import { PublicKey } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { and, count, eq, isNotNull } from "@nana/db";
 import { z } from "zod";
-import { money } from "@nana/copy";
+import { chat, money } from "@nana/copy";
 import { lessonsProgress, wallets } from "@nana/db";
 import type { Deps, Network } from "../../deps.js";
+import { demoWallet } from "../../services/learn.js";
 import { defineTool } from "../define.js";
 import { ok } from "../result.js";
 
@@ -22,13 +23,14 @@ async function usdcBalance(d: Deps, network: Network, owner: string): Promise<bi
 export const startTool = defineTool({
   name: "nana_start",
   title: "Start with Nana",
-  description: "Call first. Shows who the user is to Nana, their mode, demo and real balances, lessons done, and a good next step.",
+  description: "Call first. Who the person is to Nana, their demo money, how Nana works in three lines, and a good next step.",
   kind: "read",
   widget: "portfolio-card",
   input: z.object({}),
   async run(_a, { d, s }) {
     const ws = await d.db.select().from(wallets).where(eq(wallets.userId, s.userId));
-    const demo = ws.find((w) => w.network === "devnet" && w.kind === "demo");
+    // First call creates and funds the practice wallet, so a brand-new guest can bet straight away.
+    const demo = ws.find((w) => w.network === "devnet" && w.kind === "demo") ?? (await demoWallet(d, s.userId).then((w) => ({ pubkey: w.keypair.publicKey.toBase58() })).catch(() => undefined));
     const linked = s.type === "learner_child" ? undefined : ws.find((w) => w.network === "mainnet" && w.kind === "linked");
     const [demoBal, realBal] = await Promise.all([
       demo ? usdcBalance(d, "devnet", demo.pubkey) : Promise.resolve(null),
@@ -43,9 +45,9 @@ export const startTool = defineTool({
     const lines = [`Hi ${s.nickname}!`];
     lines.push(demoBal === null ? "Your demo money is being set up." : `You have ${money(demoBal, "learn")} to practise with.`);
     if (realReady) lines.push(realBal === null ? "Real money: link a wallet when you're ready." : `Real wallet: ${money(realBal, "real")} USDC.`);
-    lines.push(`Lessons done: ${lessonsDone} of 12.`);
-    const next = lessonsDone === 0 ? "Try lesson 1: what is a prediction market?" : "Ask me to show open markets.";
-    lines.push(`Next: ${next}`);
+    lines.push(...chat.start.how);
+    const next = "Ask me: what's SOL doing this hour?";
+    lines.push(`Next: ${next}`, chat.start.dashboard(`${d.env.WEB_URL.replace(/\/$/, "")}/dashboard`));
     return ok("learn", lines, {
       account: { type: s.type, nickname: s.nickname },
       balances: { learn: demoBal, real: realReady ? realBal : null },

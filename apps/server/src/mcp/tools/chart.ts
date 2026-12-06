@@ -11,7 +11,7 @@ import { fail, ok } from "../result.js";
 
 /** 60 s candle cache per (asset, timeframe) (§6.1). In-process; swap for Redis when running >1 instance. */
 const cache = new Map<string, { at: number; candles: Candle[] }>();
-async function candlesFor(d: Deps, asset: "SOL" | "BTC" | "ETH", tf: Timeframe): Promise<Candle[]> {
+export async function candlesFor(d: Deps, asset: "SOL" | "BTC" | "ETH", tf: Timeframe): Promise<Candle[]> {
   const k = `${asset}:${tf}`;
   const hit = cache.get(k);
   if (hit && Date.now() - hit.at < 60_000) return hit.candles;

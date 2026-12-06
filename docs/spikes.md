@@ -111,3 +111,17 @@ swap from a derived demo key, resolve, claim; confirm how to get mock USDC (Pred
   $72.129 ±0.045 → YES; resolved on-chain; YES buyer auto-paid 5.13 for 5.13 shares; NO buyer lost 5.
 - Bug found in production: ladders recomputed strikes from the live price each tick, so a drift created an extra
   strike (btc-above-63000). Now one ladder per coin per close (checked by asset + closesAt).
+
+## Dec 6 — hourly markets (PRD M1)
+
+- **Cost per market:** 0.0278 devnet SOL from the authority (measured on two create txs). pm-AMM has no close-market
+  instruction, so the rent is not reclaimable. Hourly × SOL/BTC/ETH = 72 markets/day ≈ 2.0 devnet SOL/day.
+  `HOURLY_ASSETS` controls which coins; daily ladders are off (`DAILY_LADDERS=false`).
+- **Coinbase candles can be unreachable:** on a local hotspot DNS, api.exchange.coinbase.com (and Kraken, Binance,
+  OKX) return NXDOMAIN; Pyth Hermes works. Now non-fatal: markets open at 50/50 (right for strike = spot) and
+  explain_market gives a Pyth-only read. Railway reaches Coinbase fine.
+- **Judge path verified on devnet** (`scripts/learn-flow.ts`): market `sol-1h-20261206-0615-learn` created, all
+  chat tools, `/t/:id` re-quote + confirm (tx 4CGveqpm…), second confirm refused with INTENT_USED.
+- **Settled (Dec 6):** same market, Pyth $58.860001 at publishTime 1796537700 (= 06:15:00 UTC exactly) vs line $58.70
+  → YES; resolve tx 3JvyFLc2…, auto-claim paid 9.723954 demo dollars (claim tx 46mScrhS…). A first settle attempt hit
+  an intermittent local DNS failure ("fetch failed") and simply retried on the next run — nothing was written.

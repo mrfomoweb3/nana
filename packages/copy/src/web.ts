@@ -206,6 +206,40 @@ export const web = {
     kidsLink: "Family groups",
   },
 
+  /** /markets and /m/[id] (PRD S1): public, no sign-in. */
+  markets: {
+    eyebrow: "Markets",
+    title: "Hourly price markets",
+    sub: "“Will SOL be above $X at the top of the hour?” New markets open every hour for SOL, BTC and ETH. Each one settles itself from the Pyth price. Demo money on Solana devnet.",
+    open: "Open now",
+    openEmpty: "No market is open right now. The next ones open within the hour.",
+    settled: "Recently settled",
+    settledEmpty: "Nothing has settled yet.",
+    yes: "YES",
+    closes: "Closes {when}",
+    won: "{side} won",
+    howToBet: "To bet, ask Nana in Claude or ChatGPT: “put 5 on yes”.",
+    addNana: "Add Nana",
+  },
+  market: {
+    eyebrow: "Market",
+    oddsNow: "The market says",
+    forYes: "for YES.",
+    noOdds: "Live odds are not available right now.",
+    rules: "Rules",
+    settles: "How it settles",
+    settlesText: "When the hour ends, Nana reads the Pyth price for that exact second, checks the price is fresh and its confidence band is tight, then settles the market on Solana. Winners are paid automatically.",
+    proof: "Proof",
+    waiting: "Trading has stopped. Nana is reading the Pyth price for the close.",
+    openNote: "This market is open. It settles from Pyth when it closes.",
+    result: "Result: {side} won",
+    rows: { price: "Pyth price at close", conf: "Confidence band (±)", time: "Pyth publish time", line: "The line", raw: "Raw Pyth data (SHA-256)" },
+    links: { pyth: "Pyth data for that second", market: "Market account on Solana", created: "Market created (transaction)", resolved: "Market settled (transaction)" },
+    trust: "Today Nana's keeper is the settler: it reads Pyth and signs the result. Every result shows the Pyth price, its publish time and the transaction, so anyone can check it.",
+    back: "All markets",
+    notFound: "We couldn't find this market.",
+  },
+
   /** /dashboard: one person's account, money, positions, trading and history. */
   dashboard: {
     nav: "Dashboard",
@@ -216,7 +250,7 @@ export const web = {
     topUp: "Top up to {amount}",
     topUpDone: "Topped up {amount}.",
     stats: { positions: "In positions", pnl: "Profit or loss", trades: "Trades" },
-    markets: { title: "Markets", sub: "Nana's own markets on the pm-AMM. Prices move as people trade.", empty: "No open markets right now. New ones open every day at 16:05 UTC.", closes: "Closes {when}" },
+    markets: { title: "Markets", sub: "Nana's own markets on the pm-AMM. Prices move as people trade.", empty: "No open markets right now. New ones open every hour.", closes: "Closes {when}" },
     trade: {
       title: "Trade",
       pick: "Pick a market on the left to start.",
@@ -332,5 +366,21 @@ export const web = {
     },
     viewTx: "See it on Solscan",
     backToChat: "Go back to your chat",
+    /** Learn links (/t/:id): confirmed with the person's Nana practice wallet. */
+    learn: {
+      wallet: "Pays from your Nana practice wallet. Demo dollars on Solana devnet. Nothing to install.",
+      checking: "Checking the latest price…",
+      fresh: "Price checked just now.",
+      moved: "The price moved since you asked. These are the new numbers. Check them, then confirm again.",
+      confirm: "Confirm bet",
+      confirming: "Placing your bet on Solana…",
+      trust: [
+        "Nana's server wrote this summary from your saved quote. The AI can't change it.",
+        "The AI can't place this bet. Only your tap here does, and only this one bet.",
+        "Prices are checked again right before your bet goes in. If they moved more than 2%, you'll see the new numbers first.",
+      ],
+      done: { t: "Done. Your bet is on Solana.", d: "Ask Nana “did I win?” after {time}. The market settles itself from the Pyth price." },
+      failed: { t: "This bet didn't go through", d: "No demo dollars were spent. Ask Nana for a new link." },
+    },
   },
 } as const;

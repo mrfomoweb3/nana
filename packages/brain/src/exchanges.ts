@@ -11,10 +11,17 @@ const BASE = "https://api.exchange.coinbase.com";
 
 export async function coinbaseCandles(asset: "SOL" | "BTC" | "ETH", granularity: 60 | 3600 | 86400, f: Fetch = fetch, range?: { start: number; end: number }): Promise<Candle[]> {
   const q = range ? `&start=${new Date(range.start * 1000).toISOString()}&end=${new Date(range.end * 1000).toISOString()}` : "";
-  const r = await f(`${BASE}/products/${asset}-USD/candles?granularity=${granularity}${q}`, {
-    headers: { "User-Agent": "nana", Accept: "application/json" },
-    cache: "no-store",
-  } as RequestInit);
+  let r: Response;
+  try {
+    r = await f(`${BASE}/products/${asset}-USD/candles?granularity=${granularity}${q}`, {
+      headers: { "User-Agent": "nana", Accept: "application/json" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    } as RequestInit);
+  } catch (err) {
+    // Network/DNS failure or timeout: the chart is late, not a crash.
+    throw new ChartLateError(`coinbase unreachable: ${String(err).slice(0, 80)}`);
+  }
   if (!r.ok) throw new ChartLateError(`coinbase ${r.status}`);
   const rows = (await r.json()) as [number, number, number, number, number, number][];
   return rows.map(([t, l, h, o, c, v]) => ({ t, o, h, l, c, v })).sort((a, b) => a.t - b.t);

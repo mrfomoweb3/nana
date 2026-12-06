@@ -1,5 +1,8 @@
 # NANA — Build File for Claude Code
 
+> **Dec 6:** the hackathon V1 scope is now `docs/PRD.md` (devnet only, hourly markets, chat → link → confirm → settle). Where this file and the PRD differ, the PRD wins for the submission.
+
+
 > Trade perps and prediction markets on Solana by talking to Claude or ChatGPT.
 > Learn with demo money (kids, grandma, anyone). Trade for real with one tap to approve.
 

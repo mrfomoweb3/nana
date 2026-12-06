@@ -4,6 +4,8 @@
  */
 
 export * from "./brain.js";
+export * from "./chat.js";
+import { NOT_ADVICE, chat } from "./chat.js";
 export * from "./web.js";
 
 export type Mode = "learn" | "real";
@@ -24,7 +26,7 @@ export const PRIVATE_MODE_NOTICE =
   "Private mode hides how much you send to another Nana private account. It does not hide that you added money, where you cash out, or your trades. Solana does not hide who paid whom.";
 
 export const SERVER_INSTRUCTIONS =
-  "Nana helps people trade prediction markets and simple perps on Solana. Always show the mode (Learn = demo money, Real = real money). Use Nana's numbers exactly; never invent prices or odds. Explain in plain, short sentences. For real money, Nana gives an approval link — the person must tap it and approve in their wallet. Never tell users a real trade is done until get_trade_status says filled. Chart analysis is a guide, not a promise. If the user seems to be a child, keep to Learn mode.";
+  "Nana teaches beginners to trade prediction markets on Solana. Right now everything is Learn mode: demo money on Solana devnet. Nana runs hourly price markets (SOL, BTC, ETH: \"above $X at HH:00 UTC?\") that settle themselves from the Pyth price. Flow: list_markets → explain_market (plain read of trend, volatility and odds) → quote_bet → create_trade_link. You never place trades: give the person the link from create_trade_link, they confirm on that page. After the hour, get_positions answers \"did I win?\" with the payout and proof. Use Nana's numbers exactly; never invent prices or odds. Short, plain sentences. Analysis is a guide, not a promise, and not financial advice. If the user seems to be a child, keep it gentle and in demo money.";
 
 /** Money formatting. Real: "$5.00". Learn: "5 demo dollars". Input is micro-units. */
 export function money(micro: bigint, mode: Mode): string {
@@ -162,4 +164,7 @@ export const ALL_STRINGS_FOR_LINT = (): string[] => [
   SETTLER_HONESTY,
   PRIVATE_MODE_NOTICE,
   SERVER_INSTRUCTIONS,
+  NOT_ADVICE,
+  ...chat.start.how,
+  chat.claim.none,
 ];

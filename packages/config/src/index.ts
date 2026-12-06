@@ -79,8 +79,16 @@ export const envSchema = z.object({
   FEATURE_REAL_PERPS: bool(false),
   FEATURE_GLOAM: bool(false),
   TRADING_PAUSED: bool(false),
-  /** Run the in-process keeper (daily ladders). On in production only, so dev never spends devnet SOL by surprise. */
+  /** Run the in-process keeper (markets + settlement). On in production only, so dev never spends devnet SOL by surprise. */
   KEEPER_ENABLED: bool(false),
+  /** Coins that get a rolling hourly "above $X at HH:00 UTC" market (PRD M1). Each market costs ~0.028 devnet SOL of rent. */
+  HOURLY_ASSETS: z
+    .string()
+    .default("SOL,BTC,ETH")
+    .transform((s) => s.split(",").map((x) => x.trim().toUpperCase()).filter(Boolean))
+    .pipe(z.array(z.enum(["SOL", "BTC", "ETH"]))),
+  /** Older daily 16:00 UTC ladders (3 strikes per coin). Off by default: hourly markets replace them. */
+  DAILY_LADDERS: bool(false),
 
   JUP_PERPS_PROGRAM_ID: z.string().optional(), // VERIFY §2.5
   JUP_JLP_POOL: z.string().optional(), // VERIFY §2.5
@@ -109,4 +117,6 @@ export const LIMITS = {
   real: { perTradeDefault: 10n * MICRO, perTradeMax: 100n * MICRO, perPerpMin: 10n * MICRO, perPerpMax: 100n * MICRO, dailyDefault: 20n * MICRO, dailyMax: 500n * MICRO, openPositions: 10, pendingIntents: 3 },
   leverage: { min: 1.1, max: 2 },
   minRealTrade: 1n * MICRO,
+  /** Trading stops this long before a market closes (PRD §9), so nobody trades on a price that is already known. */
+  tradeCutoffMs: 5 * 60_000,
 } as const;

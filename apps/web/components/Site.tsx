@@ -13,7 +13,6 @@ export function SiteNav() {
       {[
         ["/markets", web.nav.markets],
         ["/learn", web.nav.learn],
-        ["/brain", web.nav.brain],
         ["/dashboard", web.nav.dashboard],
       ].map(([href, label]) => (
         <Link key={href} href={href!} className="hidden rounded-full px-3 py-2 text-sm text-fg-2 transition-colors hover:text-fg sm:inline-block">

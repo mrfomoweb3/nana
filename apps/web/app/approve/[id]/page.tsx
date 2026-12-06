@@ -3,6 +3,7 @@ import QRCode from "qrcode";
 import { banner, web } from "@nana/copy";
 import { ApprovePanel } from "@/components/approve/ApprovePanel";
 import { AutoRefresh, Countdown } from "@/components/approve/Live";
+import { LearnConfirm } from "@/components/approve/LearnConfirm";
 import { SiteNav } from "@/components/Site";
 import { getIntent, type IntentSummary } from "@/lib/intent";
 
@@ -65,10 +66,10 @@ function Summary({ s }: { s: IntentSummary }) {
   );
 }
 
-function Trust() {
+function Trust({ lines }: { lines: readonly string[] }) {
   return (
     <ul className="flex flex-col gap-3 text-sm leading-relaxed text-fg-2">
-      {a.trust.map((t) => (
+      {lines.map((t) => (
         <li key={t} className="flex gap-3">
           <span aria-hidden className="mt-0.5 text-fg">✓</span>
           {t}
@@ -99,8 +100,12 @@ const ICON: Record<Exclude<IntentSummary["state"], "pending">, { glyph: string; 
   cancelled: { glyph: "×", tone: "border-white/20 text-fg-2" },
 };
 
+const hhmm = (iso: string) => `${iso.slice(11, 16)} UTC`;
+
 function StateCard({ state, s }: { state: keyof typeof ICON | "notFound" | "offline"; s?: IntentSummary }) {
-  const copy = a.states[state === "waiting" ? "waiting" : state];
+  // Learn bets: "Ask Nana 'did I win?' after 15:00 UTC" (PRD §9).
+  const learnCopy = s?.network === "devnet" && (state === "done" || state === "failed") ? { t: a.learn[state].t, d: a.learn[state].d.replace("{time}", hhmm(s.closesAt)) } : null;
+  const copy = learnCopy ?? a.states[state === "waiting" ? "waiting" : state];
   const icon = state === "notFound" || state === "offline" ? { glyph: "?", tone: "border-white/20 text-fg-2" } : ICON[state];
   return (
     <div className="flex flex-col items-start gap-5" role={state === "failed" || state === "offline" ? "alert" : "status"}>
@@ -164,9 +169,18 @@ export default async function ApprovePage({ params }: { params: Promise<{ id: st
                   <Countdown expiresAt={s.expiresAt} template={a.expiresIn} />
                 </div>
               </div>
-              <ApprovePanel id={s.id} network={s.network} />
-              <Qr id={s.id} />
-              <Trust />
+              {s.network === "devnet" ? (
+                <>
+                  <LearnConfirm id={s.id} />
+                  <Trust lines={a.learn.trust} />
+                </>
+              ) : (
+                <>
+                  <ApprovePanel id={s.id} network={s.network} />
+                  <Qr id={s.id} />
+                  <Trust lines={a.trust} />
+                </>
+              )}
             </>
           ) : (
             <StateCard state={s.state} s={s} />

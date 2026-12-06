@@ -1,9 +1,10 @@
 /**
- * In-process keeper (until it moves to its own service): every 10 minutes make sure the next daily
- * ladders exist on devnet (Learn). Idempotent — creates only what is missing. Mainnet ladders join
- * once REAL_AUTHORITY_KEY is funded (Phase 5). Never overlaps itself.
+ * In-process keeper (PRD §8): every 5 minutes make sure the next hourly markets exist on devnet (and the old
+ * daily ladders, if switched on); every minute settle markets that have closed. Idempotent — on restart it
+ * creates only what is missing and settles anything overdue. Never overlaps itself.
  */
 import type { Deps } from "../deps.js";
+import { createHourlyMarkets } from "./hourly.js";
 import { createDailyLadders } from "./ladders.js";
 import { settleDue } from "./settle.js";
 
@@ -11,15 +12,13 @@ export function startKeeper(d: Deps): void {
   if (!d.env.KEEPER_ENABLED) return;
   let running = false;
   const tick = async () => {
-    if (running) return;
+    if (running || !d.env.LEARN_AUTHORITY_KEY) return;
     running = true;
     try {
-      if (d.env.LEARN_AUTHORITY_KEY) {
-        const r = await createDailyLadders(d, "devnet");
-        const made = r.filter((x) => x.status === "created").length;
-        const failed = r.filter((x) => x.status === "failed").length;
-        if (made || failed) d.log.info({ made, failed }, "keeper: devnet ladders");
-      }
+      const r = [...(await createHourlyMarkets(d, "devnet")), ...(d.env.DAILY_LADDERS ? await createDailyLadders(d, "devnet") : [])];
+      const made = r.filter((x) => x.status === "created").map((x) => x.id);
+      const failed = r.filter((x) => x.status === "failed").map((x) => `${x.id}: ${x.error}`);
+      if (made.length || failed.length) d.log.info({ made, failed }, "keeper: devnet markets");
     } catch (err) {
       d.log.error({ err: String(err).slice(0, 300) }, "keeper tick failed");
     } finally {
@@ -27,7 +26,7 @@ export function startKeeper(d: Deps): void {
     }
   };
   setTimeout(() => void tick(), 15_000);
-  setInterval(() => void tick(), 10 * 60_000);
+  setInterval(() => void tick(), 5 * 60_000);
 
   // Settlement checks every minute, so markets resolve within ~2 minutes of close.
   let settling = false;
@@ -43,5 +42,5 @@ export function startKeeper(d: Deps): void {
       .catch((err: unknown) => d.log.error({ err: String(err).slice(0, 300) }, "keeper settle failed"))
       .finally(() => (settling = false));
   }, 60_000);
-  d.log.info("keeper started");
+  d.log.info({ hourly: d.env.HOURLY_ASSETS, daily: d.env.DAILY_LADDERS }, "keeper started");
 }

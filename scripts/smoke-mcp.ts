@@ -29,7 +29,7 @@ console.log(text(start)); check(!start.isError && text(start).startsWith("🧪")
 const list = await adult.callTool({ name: "list_markets", arguments: { mode: "learn" } });
 console.log(text(list));
 // Any of Nana's own Learn markets (made by the ladder job / keeper), e.g. "sol-above-72-20261203-learn".
-const firstId = /([a-z]+-above-\d+-\d{8}-learn)/.exec(text(list))?.[1];
+const firstId = /([a-z]+-(?:above-[\d.]+|1h)-\d{8}(?:-\d{4})?-learn)/.exec(text(list))?.[1];
 check(!list.isError && Boolean(firstId), `list_markets shows Nana's own markets (${firstId ?? "none"})`);
 check(/YES \d/.test(text(list)), "list_markets has live odds from chain");
 

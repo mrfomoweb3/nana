@@ -3,6 +3,7 @@
  * Everything the page or wallet shows is built here from the STORED intent + our market row.
  */
 import { PublicKey } from "@solana/web3.js";
+import { LIMITS } from "@nana/config";
 import { and, auditLog, eq, intents, markets, wallets } from "@nana/db";
 import { buildAndSimulateSwap, buyDirection, solscanTxUrl, type MarketAccount } from "@nana/chain";
 import { payable, parsePredictionParams, parsePredictionQuote, type IntentStatus } from "@nana/core";
@@ -30,6 +31,7 @@ export type IntentSummary = {
   rows: { label: string; value: string; strong?: boolean }[];
   message: string;
   expiresAt: string;
+  closesAt: string;
   txSig: string | null;
   explorerUrl: string | null;
 };
@@ -43,13 +45,13 @@ export async function loadIntent(d: Deps, id: string): Promise<IntentRow | null>
   return row ?? null;
 }
 
-async function loadMarket(d: Deps, id: string): Promise<MarketRow | null> {
+export async function loadMarket(d: Deps, id: string): Promise<MarketRow | null> {
   const [row] = await d.db.select().from(markets).where(eq(markets.id, id)).limit(1);
   return row ?? null;
 }
 
 /** Pending past expiry → mark expired (guarded update, so a concurrent approve wins). */
-async function settleExpiry(d: Deps, row: IntentRow): Promise<IntentRow> {
+export async function settleExpiry(d: Deps, row: IntentRow): Promise<IntentRow> {
   if (row.status !== "pending" || d.now() < row.expiresAt) return row;
   const [u] = await d.db
     .update(intents)
@@ -126,6 +128,7 @@ export async function intentSummary(d: Deps, id: string): Promise<IntentSummary 
     ],
     message: payMessage({ side: p.side, amountIn: p.amountIn, question: m.question, closesAt: m.closesAt, mode }),
     expiresAt: row.expiresAt.toISOString(),
+    closesAt: m.closesAt.toISOString(),
     txSig: row.txSig,
     explorerUrl: row.txSig ? solscanTxUrl(row.txSig, cluster(row.network)) : null,
   };
@@ -183,7 +186,7 @@ export async function buildPayTx(d: Deps, id: string, account: unknown): Promise
   if (!p || row.minOutput === null) return fail(422, "INTERNAL");
   const m = await loadMarket(d, p.marketId);
   if (!m || m.network !== row.network) return fail(404, "NOT_FOUND");
-  if (m.status !== "open" || d.now() >= m.closesAt) return fail(409, "MARKET_EXPIRED");
+  if (m.status !== "open" || d.now().getTime() >= m.closesAt.getTime() - LIMITS.tradeCutoffMs) return fail(409, "MARKET_EXPIRED");
 
   const net = row.network;
   const conn = d.conn[net];

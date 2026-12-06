@@ -11,11 +11,25 @@ import { register, widgetUri, type ToolDef, type WidgetName } from "./define.js"
 import { analyzeChartTool, brainRecordTool } from "./tools/chart.js";
 import { getMarketTool, listMarketsTool } from "./tools/markets.js";
 import { startTool } from "./tools/start.js";
+import { claimWinningsTool, createTradeLinkTool, explainMarketTool, getPositionsTool, learnMoneyTool, perpCheckTool, quoteBetTool } from "./tools/trade.js";
 
 const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const TOOLS: ToolDef<any>[] = [startTool, listMarketsTool, getMarketTool, analyzeChartTool, brainRecordTool];
+const TOOLS: ToolDef<any>[] = [
+  startTool,
+  listMarketsTool,
+  getMarketTool,
+  explainMarketTool,
+  quoteBetTool,
+  createTradeLinkTool,
+  getPositionsTool,
+  claimWinningsTool,
+  learnMoneyTool,
+  perpCheckTool,
+  analyzeChartTool,
+  brainRecordTool,
+];
 
 const WIDGETS: WidgetName[] = ["market-card", "chart-card", "quote-card", "portfolio-card", "lesson-card", "leaderboard-card", "receipt-card"];
 const widgetDir = fileURLToPath(new URL("../../../widgets/dist/", import.meta.url));

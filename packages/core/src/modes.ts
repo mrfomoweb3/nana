@@ -8,6 +8,11 @@ export type ToolName =
   | "list_markets"
   | "get_market"
   | "analyze_chart"
+  | "explain_market"
+  | "quote_bet"
+  | "create_trade_link"
+  | "get_positions"
+  | "perp_check"
   | "get_quote"
   | "place_prediction"
   | "open_perp"
@@ -34,6 +39,11 @@ export const CHILD_TOOLS: readonly ToolName[] = [
   "list_markets",
   "get_market",
   "analyze_chart",
+  "explain_market",
+  "quote_bet",
+  "create_trade_link",
+  "get_positions",
+  "perp_check",
   "get_quote",
   "place_prediction",
   "open_perp",

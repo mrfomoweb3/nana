@@ -14,6 +14,7 @@ export type IntentSummary = {
   rows: { label: string; value: string; strong?: boolean }[];
   message: string;
   expiresAt: string;
+  closesAt: string;
   txSig: string | null;
   explorerUrl: string | null;
 };
