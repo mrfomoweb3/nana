@@ -15,7 +15,7 @@ import { sql } from "@nana/db";
 import { buildDeps } from "./deps.js";
 import { buildServer } from "./mcp/server.js";
 import { loadSession } from "./session.js";
-import { buildPayTx, intentSummary, reportSubmitted, UUID_V4 } from "./services/intents.js";
+import { buildLearnWalletTx, buildPayTx, intentSummary, reportSubmitted, UUID_V4 } from "./services/intents.js";
 import { confirmLearnIntent, requoteIntent } from "./services/trade-links.js";
 import { LearnError } from "./services/learn.js";
 import { errorText } from "@nana/copy";
@@ -159,6 +159,18 @@ app.post("/api/t/:id/confirm", async (req: ExpressReq, res: ExpressRes) => {
     res.status(r.ok ? 200 : 409).json(r.ok ? r : { ...r, message: errorText("PRICE_MOVED") });
   } catch (err) {
     learnFail(res, err);
+  }
+});
+app.post("/api/t/:id/wallet-tx", async (req: ExpressReq, res: ExpressRes) => {
+  noStore(res);
+  if (!UUID_V4.test(String(req.params.id))) return void res.status(404).json({ code: "NOT_FOUND", message: errorText("NOT_FOUND") });
+  try {
+    const r = await buildLearnWalletTx(d, String(req.params.id), (req.body as { account?: unknown } | undefined)?.account);
+    if (r.ok) return void res.json({ transaction: r.transaction, message: r.message });
+    res.status(r.http).json({ code: r.code, message: r.message });
+  } catch (err) {
+    d.log.error({ err: String(err).slice(0, 300) }, "wallet-tx");
+    res.status(500).json({ code: "INTERNAL", message: errorText("INTERNAL") });
   }
 });
 

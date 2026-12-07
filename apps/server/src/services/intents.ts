@@ -3,12 +3,13 @@
  * Everything the page or wallet shows is built here from the STORED intent + our market row.
  */
 import { PublicKey } from "@solana/web3.js";
-import { LIMITS } from "@nana/config";
+import { LIMITS, MICRO } from "@nana/config";
 import { and, auditLog, eq, intents, markets, wallets } from "@nana/db";
-import { buildAndSimulateSwap, buyDirection, solscanTxUrl, type MarketAccount } from "@nana/chain";
-import { payable, parsePredictionParams, parsePredictionQuote, type IntentStatus } from "@nana/core";
+import { buildAndSimulateSwap, buyDirection, keypairFromEnv, solscanTxUrl, type MarketAccount } from "@nana/chain";
+import { payable, parsePredictionParams, parsePredictionQuote, utcDay, type IntentStatus } from "@nana/core";
 import { codeFromPmAmmError, errorText, money, payMessage, shares, utcShort, web, type ErrorCode, type Mode } from "@nana/copy";
 import type { Deps, Network } from "../deps.js";
+import { demoBalance, sendDemoDollars } from "./learn.js";
 
 export type IntentRow = typeof intents.$inferSelect;
 type MarketRow = typeof markets.$inferSelect;
@@ -254,6 +255,167 @@ export async function buildPayTx(d: Deps, id: string, account: unknown): Promise
     .set({ builtTx: res.built.base64, builtFor: signer.toBase58(), builtValidHeight: res.built.lastValidBlockHeight, updatedAt: d.now() })
     .where(and(eq(intents.id, row.id), eq(intents.status, "pending")));
   await d.db.insert(auditLog).values({ actorUserId: row.userId, action: "intent.built", target: row.id, data: { account: signer.toBase58(), output: res.built.output.toString() } });
+  return { ok: true, transaction: res.built.base64, message };
+}
+
+// ---------------------------------------------------------------- Learn BYO wallet POST (/api/t/:id/wallet-tx)
+
+const topUpLocks = new Map<string, Promise<void>>();
+
+/** Pure helper: how many demo-dollar micro-units to send when topping up a wallet below the bet amount. */
+export function dailyTopUpAmount(have: bigint, betAmount: bigint, startAmount: bigint): bigint {
+  if (have >= betAmount) return 0n;
+  const target = startAmount > betAmount ? startAmount : betAmount;
+  return target - have;
+}
+
+/**
+ * Top up a BYO devnet wallet once per wallet per UTC day if it holds less than `betAmount`.
+ * Treasury pays ATA rent and fees. Recorded in `audit_log` under `action = "wallet.topup"`,
+ * `target = "<pubkey>:<YYYY-MM-DD>"` so it persists across restarts without colliding with practice top-ups.
+ */
+async function ensureWalletTopUp(d: Deps, userId: string, wallet: PublicKey, betAmount: bigint): Promise<{ ok: true } | Extract<PayResult, { ok: false }>> {
+  const pubkey = wallet.toBase58();
+  const day = utcDay(d.now());
+  const key = `${pubkey}:${day}`;
+
+  const prev = topUpLocks.get(key);
+  if (prev) await prev.catch(() => undefined);
+
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  topUpLocks.set(key, gate);
+  try {
+    const have = await demoBalance(d, wallet);
+    const start = BigInt(d.env.LEARN_START_USDC) * MICRO;
+    const needed = dailyTopUpAmount(have, betAmount, start);
+    if (needed === 0n) return { ok: true };
+
+    const [done] = await d.db
+      .select({ id: auditLog.id })
+      .from(auditLog)
+      .where(and(eq(auditLog.action, "wallet.topup"), eq(auditLog.target, key)))
+      .limit(1);
+    if (done) {
+      return fail(422, "INSUFFICIENT_BALANCE", { unit: "demo dollars", have: (Number(have) / 1e6).toFixed(2) });
+    }
+
+    const sig = await sendDemoDollars(d, wallet, needed);
+    await d.db.insert(auditLog).values({
+      actorUserId: userId,
+      action: "wallet.topup",
+      target: key,
+      data: { pubkey, day, amount: needed.toString(), txSig: sig },
+    });
+    return { ok: true };
+  } catch (err) {
+    d.log.warn({ wallet: short(pubkey), err: String(err).slice(0, 300) }, "wallet-tx top-up failed");
+    return fail(503, "RPC_BUSY");
+  } finally {
+    release();
+    if (topUpLocks.get(key) === gate) topUpLocks.delete(key);
+  }
+}
+
+/**
+ * POST /api/t/:id/wallet-tx { account } (READY.md §2.3): devnet Learn intents only.
+ * Tops up the wallet once per wallet per UTC day if below the bet, builds + simulates the swap with
+ * Nana's treasury as fee payer (partial-signed), and returns the same bytes on re-POST while still valid.
+ */
+export async function buildLearnWalletTx(d: Deps, id: string, account: unknown): Promise<PayResult> {
+  if (d.env.TRADING_PAUSED) return fail(503, "PAUSED");
+  const signer = parseAccount(account);
+  if (!signer) return fail(400, "BAD_WALLET");
+  if (!d.env.LEARN_TREASURY_KEY) return fail(503, "INTERNAL");
+
+  const loaded = await loadIntent(d, id);
+  if (!loaded || loaded.kind !== "prediction_buy" || loaded.network !== "devnet") return fail(404, "NOT_FOUND");
+  const row = await settleExpiry(d, loaded);
+  const gate = payable(row.status, row.expiresAt, d.now());
+  if (!gate.ok) return fail(gate.http, gate.code);
+
+  const p = parsePredictionParams(row.params);
+  if (!p || row.minOutput === null) return fail(422, "INTERNAL");
+  const m = await loadMarket(d, p.marketId);
+  if (!m || m.network !== "devnet") return fail(404, "NOT_FOUND");
+  if (m.status !== "open" || d.now().getTime() >= m.closesAt.getTime() - LIMITS.tradeCutoffMs) return fail(409, "MARKET_EXPIRED");
+
+  const conn = d.conn.devnet;
+  const linked = await linkedWallet(d, row.userId, "devnet");
+  if (linked && linked !== signer.toBase58()) return fail(403, "WRONG_WALLET", { wallet: short(linked) });
+
+  // Already landed via another path → treat as used.
+  try {
+    const seen = await conn.getSignaturesForAddress(new PublicKey(row.reference), { limit: 1 });
+    if (seen.length) {
+      await markApproved(d, row, seen[0]!.signature, null);
+      return fail(409, "INTENT_USED");
+    }
+  } catch {
+    return fail(503, "RPC_BUSY");
+  }
+
+  const message = payMessage({ side: p.side, amountIn: p.amountIn, question: m.question, closesAt: m.closesAt, mode: "learn" });
+
+  // Same wallet, last build still landable → exact same bytes (no second swap possible).
+  if (row.builtTx && row.builtFor === signer.toBase58() && row.builtValidHeight !== null) {
+    try {
+      const height = await conn.getBlockHeight("confirmed");
+      if (height <= row.builtValidHeight) return { ok: true, transaction: row.builtTx, message };
+    } catch {
+      return fail(503, "RPC_BUSY");
+    }
+  }
+
+  // Ensure the BYO devnet wallet holds enough demo dollars (once per wallet per UTC day).
+  const funded = await ensureWalletTopUp(d, row.userId, signer, p.amountIn);
+  if (!funded.ok) return funded;
+
+  let account_: MarketAccount;
+  try {
+    account_ = (await d.pm.devnet.program.account.market.fetch(new PublicKey(m.marketPda))) as MarketAccount;
+  } catch {
+    return fail(503, "RPC_BUSY");
+  }
+
+  const treasury = keypairFromEnv(d.env.LEARN_TREASURY_KEY);
+  let res: Awaited<ReturnType<typeof buildAndSimulateSwap>>;
+  try {
+    res = await buildAndSimulateSwap({
+      client: d.pm.devnet,
+      conn,
+      signer,
+      payer: treasury.publicKey,
+      payerSigner: treasury,
+      market: new PublicKey(m.marketPda),
+      marketAccount: account_,
+      direction: buyDirection(p.side),
+      amountIn: p.amountIn,
+      minOutput: row.minOutput,
+      reference: new PublicKey(row.reference),
+    });
+  } catch (err) {
+    d.log.warn({ intent: row.id, err: String(err).slice(0, 300) }, "wallet-tx build failed");
+    return fail(503, "RPC_BUSY");
+  }
+
+  if (!res.ok) {
+    const code = res.errorName ? codeFromPmAmmError(res.errorName) : (res.logs ?? []).some((l) => /insufficient funds/i.test(l)) ? "INSUFFICIENT_BALANCE" : "INTERNAL";
+    d.log.info({ intent: row.id, code, err: res.error }, "wallet-tx simulation refused");
+    return fail(422, code, { unit: "demo dollars", have: "less than this trade needs" });
+  }
+  if (res.built.output < row.minOutput) return fail(409, "PRICE_MOVED");
+
+  await d.db
+    .update(intents)
+    .set({ builtTx: res.built.base64, builtFor: signer.toBase58(), builtValidHeight: res.built.lastValidBlockHeight, updatedAt: d.now() })
+    .where(and(eq(intents.id, row.id), eq(intents.status, "pending")));
+  await d.db.insert(auditLog).values({
+    actorUserId: row.userId,
+    action: "intent.built",
+    target: row.id,
+    data: { account: signer.toBase58(), output: res.built.output.toString(), byoWallet: true },
+  });
   return { ok: true, transaction: res.built.base64, message };
 }
 

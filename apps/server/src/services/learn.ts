@@ -72,8 +72,8 @@ export async function demoWallet(d: Deps, userId: string): Promise<{ keypair: Ke
   throw new LearnError("INTERNAL");
 }
 
-/** Treasury → user demo dollars (treasury pays rent and fees). Recorded once per UTC day in learn_topups. */
-async function fundDemoWallet(d: Deps, userId: string, owner: PublicKey, amount: bigint): Promise<string> {
+/** Treasury → any devnet wallet demo dollars (treasury pays ATA rent and tx fee). */
+export async function sendDemoDollars(d: Deps, owner: PublicKey, amount: bigint): Promise<string> {
   const t = treasury(d);
   const mint = demoMint(d);
   const ixs = [
@@ -82,9 +82,40 @@ async function fundDemoWallet(d: Deps, userId: string, owner: PublicKey, amount:
   ];
   const { tx } = await toVersionedTx(d.conn.devnet, t.publicKey, ixs);
   tx.sign([t]);
-  const sig = await sendAndConfirmRawTransaction(d.conn.devnet, Buffer.from(tx.serialize()), { commitment: "confirmed" });
+  return sendAndConfirmRawTransaction(d.conn.devnet, Buffer.from(tx.serialize()), { commitment: "confirmed" });
+}
+
+/** Treasury → user demo dollars (treasury pays rent and fees). Recorded once per UTC day in learn_topups. */
+async function fundDemoWallet(d: Deps, userId: string, owner: PublicKey, amount: bigint): Promise<string> {
+  const sig = await sendDemoDollars(d, owner, amount);
   await d.db.insert(learnTopups).values({ userId, day: utcDay(d.now()), amount, txSig: sig }).onConflictDoNothing();
   return sig;
+}
+
+/** All devnet wallets belonging to a user: practice wallet (`demo`) plus any linked BYO wallet (`linked`). */
+export async function devnetWalletPubkeys(d: Deps, userId: string): Promise<PublicKey[]> {
+  const rows = await d.db
+    .select({ pubkey: wallets.pubkey })
+    .from(wallets)
+    .where(and(eq(wallets.userId, userId), eq(wallets.network, "devnet")));
+  const seen = new Set<string>();
+  const out: PublicKey[] = [];
+  for (const r of rows) {
+    if (seen.has(r.pubkey)) continue;
+    seen.add(r.pubkey);
+    out.push(new PublicKey(r.pubkey));
+  }
+  return out;
+}
+
+/** The user's linked BYO devnet wallet, if they have approved a trade with one. */
+export async function linkedDevnetWallet(d: Deps, userId: string): Promise<PublicKey | null> {
+  const [row] = await d.db
+    .select({ pubkey: wallets.pubkey })
+    .from(wallets)
+    .where(and(eq(wallets.userId, userId), eq(wallets.network, "devnet"), eq(wallets.kind, "linked")))
+    .limit(1);
+  return row ? new PublicKey(row.pubkey) : null;
 }
 
 export async function demoBalance(d: Deps, owner: PublicKey): Promise<bigint> {
@@ -208,7 +239,7 @@ export type Position = {
   status: "open" | "closed" | "won" | "lost";
 };
 
-/** Positions = on-chain share balances in markets the user traded, valued at the live pool price. */
+/** Positions = on-chain share balances across both practice and linked devnet wallets, valued at the live pool price. */
 export async function learnPositions(d: Deps, userId: string): Promise<Position[]> {
   const traded = await d.db
     .select({ marketId: trades.marketId, side: trades.side, cost: sql<string>`sum(${trades.usdcIn})` })
@@ -219,7 +250,11 @@ export async function learnPositions(d: Deps, userId: string): Promise<Position[
   const ids = [...new Set(traded.map((t) => t.marketId).filter((x): x is string => Boolean(x)))];
   const rows = await d.db.select().from(markets).where(inArray(markets.id, ids));
   const live = await fetchLive(d, "devnet", rows.map((r) => r.marketPda));
-  const { keypair } = await demoWallet(d, userId);
+  let owners = await devnetWalletPubkeys(d, userId);
+  if (!owners.length) {
+    const { keypair } = await demoWallet(d, userId);
+    owners = [keypair.publicKey];
+  }
   const out: Position[] = [];
   for (const t of traded) {
     const r = rows.find((x) => x.id === t.marketId);
@@ -227,7 +262,8 @@ export async function learnPositions(d: Deps, userId: string): Promise<Position[
     if (!r || !v || (t.side !== "yes" && t.side !== "no")) continue;
     const mint = new PublicKey(t.side === "yes" ? v.yesMint : v.noMint);
     const prog = (await d.conn.devnet.getAccountInfo(mint))?.owner ?? TOKEN_PROGRAM_ID;
-    const shares = await tokenBalance(d, ata(mint, keypair.publicKey, prog));
+    let shares = 0n;
+    for (const owner of owners) shares += await tokenBalance(d, ata(mint, owner, prog));
     if (shares < 10_000n) continue; // under 0.01 share: dust, not a position
     // winningSide: 0 = not settled, 1 = YES, 2 = NO (checked on 2,201 resolved devnet markets, Dec 2).
     const price = v.resolved ? (v.winningSide === (t.side === "yes" ? 1 : 2) ? 1 : 0) : t.side === "yes" ? v.yesPrice : 1 - v.yesPrice;
@@ -343,6 +379,7 @@ export async function learnResults(d: Deps, userId: string, limit = 10): Promise
       paid: sql<string>`coalesce(sum(case when ${trades.kind} = 'claim' then -${trades.usdcIn} else 0 end), 0)`,
       claimSig: sql<string | null>`max(case when ${trades.kind} = 'claim' then ${trades.txSig} end)`,
       question: markets.question,
+      marketPda: markets.marketPda,
       closesAt: markets.closesAt,
       status: markets.status,
       outcome: markets.outcome,
@@ -352,32 +389,52 @@ export async function learnResults(d: Deps, userId: string, limit = 10): Promise
     .from(trades)
     .innerJoin(markets, eq(markets.id, trades.marketId))
     .where(and(eq(trades.userId, userId), eq(trades.mode, "learn"), lte(markets.closesAt, d.now())))
-    .groupBy(trades.marketId, trades.side, markets.question, markets.closesAt, markets.status, markets.outcome, markets.resolveSig, markets.evidence)
+    .groupBy(trades.marketId, trades.side, markets.question, markets.marketPda, markets.closesAt, markets.status, markets.outcome, markets.resolveSig, markets.evidence)
     .orderBy(desc(markets.closesAt))
     .limit(limit);
-  return rows
-    .filter((r) => r.marketId && (r.side === "yes" || r.side === "no"))
-    .map((r) => {
-      const side = r.side as "yes" | "no";
-      const outcome = r.outcome === "yes" || r.outcome === "no" ? r.outcome : null;
-      const cost = BigInt(r.cost);
-      const sold = BigInt(r.sold);
-      const paid = BigInt(r.paid);
-      const ev = r.evidence as { price?: number; publishTime?: number; strike?: number; url?: string } | null;
-      return {
-        marketId: r.marketId!,
-        question: r.question,
-        side,
-        status: r.status !== "resolved" || !outcome ? "waiting" : outcome === side ? "won" : "lost",
-        cost,
-        sold,
-        paid,
-        pnl: paid + sold - cost,
-        closesAt: r.closesAt.toISOString(),
-        outcome,
-        claimSig: r.claimSig,
-        resolveSig: r.resolveSig,
-        evidence: ev && typeof ev.price === "number" && typeof ev.publishTime === "number" ? { price: ev.price, publishTime: ev.publishTime, strike: Number(ev.strike), url: String(ev.url ?? "") } : null,
-      } satisfies LearnResult;
+
+  const valid = rows.filter((r) => r.marketId && (r.side === "yes" || r.side === "no"));
+  // Linked BYO devnet wallets hold winning shares on-chain until claimed by the user; count their 1:1 payout value.
+  const linked = valid.length ? await linkedDevnetWallet(d, userId) : null;
+  const wonLinked = linked ? valid.filter((r) => r.status === "resolved" && (r.outcome === "yes" || r.outcome === "no") && r.outcome === r.side) : [];
+  const live = wonLinked.length ? await fetchLive(d, "devnet", [...new Set(wonLinked.map((r) => r.marketPda))]) : null;
+
+  const out: LearnResult[] = [];
+  for (const r of valid) {
+    const side = r.side as "yes" | "no";
+    const outcome = r.outcome === "yes" || r.outcome === "no" ? r.outcome : null;
+    const status: LearnResult["status"] = r.status !== "resolved" || !outcome ? "waiting" : outcome === side ? "won" : "lost";
+    const cost = BigInt(r.cost);
+    const sold = BigInt(r.sold);
+    let paid = BigInt(r.paid);
+    if (status === "won" && linked && live) {
+      const v = live.get(r.marketPda);
+      if (v) {
+        try {
+          const mint = new PublicKey(side === "yes" ? v.yesMint : v.noMint);
+          const prog = (await d.conn.devnet.getAccountInfo(mint))?.owner ?? TOKEN_PROGRAM_ID;
+          paid += await tokenBalance(d, ata(mint, linked, prog));
+        } catch (err) {
+          d.log.warn({ marketId: r.marketId, err: String(err).slice(0, 200) }, "learnResults: linked wallet balance read failed");
+        }
+      }
+    }
+    const ev = r.evidence as { price?: number; publishTime?: number; strike?: number; url?: string } | null;
+    out.push({
+      marketId: r.marketId!,
+      question: r.question,
+      side,
+      status,
+      cost,
+      sold,
+      paid,
+      pnl: paid + sold - cost,
+      closesAt: r.closesAt.toISOString(),
+      outcome,
+      claimSig: r.claimSig,
+      resolveSig: r.resolveSig,
+      evidence: ev && typeof ev.price === "number" && typeof ev.publishTime === "number" ? { price: ev.price, publishTime: ev.publishTime, strike: Number(ev.strike), url: String(ev.url ?? "") } : null,
     });
+  }
+  return out;
 }
