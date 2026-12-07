@@ -64,4 +64,10 @@ export const chat = {
     ],
     dashboard: (url: string) => `Your dashboard: ${url}`,
   },
+  leaderboard: {
+    empty: "No Learn bets on the board yet. Place a demo-money bet to take #1.",
+    title: "Top Learn players (demo money):",
+    row: (a: { rank: number; name: string; pnl: string; bets: number; wins: number }) =>
+      `${a.rank}. ${a.name}: ${a.pnl} (${a.wins}/${a.bets} won)`,
+  },
 } as const;

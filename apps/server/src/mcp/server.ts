@@ -9,6 +9,7 @@ import type { Deps } from "../deps.js";
 import type { Session } from "../session.js";
 import { register, widgetUri, type ToolDef, type WidgetName } from "./define.js";
 import { analyzeChartTool, brainRecordTool } from "./tools/chart.js";
+import { getLeaderboardTool } from "./tools/leaderboard.js";
 import { getMarketTool, listMarketsTool } from "./tools/markets.js";
 import { startTool } from "./tools/start.js";
 import { claimWinningsTool, createTradeLinkTool, explainMarketTool, getPositionsTool, learnMoneyTool, perpCheckTool, quoteBetTool } from "./tools/trade.js";
@@ -26,6 +27,7 @@ const TOOLS: ToolDef<any>[] = [
   getPositionsTool,
   claimWinningsTool,
   learnMoneyTool,
+  getLeaderboardTool,
   perpCheckTool,
   analyzeChartTool,
   brainRecordTool,
