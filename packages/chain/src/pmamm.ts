@@ -121,6 +121,8 @@ export type BuildSwapArgs = {
   reference?: PublicKey;
   /** Who pays fees and token-account rent. Default: the signer. Learn mode: Nana's treasury. */
   payer?: PublicKey;
+  /** Optional fee-payer keypair to partial-sign the built v0 transaction before serializing. */
+  payerSigner?: Keypair;
 };
 
 /** Instructions for a user-signed swap: CU limit + idempotent ATAs + swap (+ reference). */
@@ -223,11 +225,12 @@ export type BuiltSwap = {
  * The swap carries `minOutput`, so a price move past slippage fails the simulation with SlippageExceeded.
  */
 export async function buildAndSimulateSwap(a: BuildSwapArgs): Promise<{ ok: true; built: BuiltSwap } | Extract<SimQuote, { ok: false }>> {
+  const payer = a.payer ?? a.payerSigner?.publicKey ?? a.signer;
   const outAta = await outputAta(a.conn, a.direction, a.marketAccount, a.signer);
   const pre = await a.conn.getAccountInfo(outAta);
   const preAmt = pre ? tokenAmountFromData(pre.data) : 0n;
-  const ixs = await buildSwapIxs(a);
-  const { tx, lastValidBlockHeight } = await toVersionedTx(a.conn, a.payer ?? a.signer, ixs);
+  const ixs = await buildSwapIxs({ ...a, payer });
+  const { tx, lastValidBlockHeight } = await toVersionedTx(a.conn, payer, ixs);
   const sim = await a.conn.simulateTransaction(tx, {
     sigVerify: false,
     commitment: "confirmed",
@@ -240,6 +243,7 @@ export async function buildAndSimulateSwap(a: BuildSwapArgs): Promise<{ ok: true
   const b64 = sim.value.accounts?.[0]?.data[0];
   if (!b64) return { ok: false, error: "no account in simulation" };
   const output = tokenAmountFromData(Buffer.from(b64, "base64")) - preAmt;
+  if (a.payerSigner) tx.sign([a.payerSigner]);
   return { ok: true, built: { base64: Buffer.from(tx.serialize()).toString("base64"), lastValidBlockHeight, output } };
 }
 
