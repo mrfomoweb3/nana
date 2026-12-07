@@ -6,6 +6,7 @@
 import { Router, type Request as ExpressReq, type Response as ExpressRes } from "express";
 import { odds, rulesText, utcShort } from "@nana/copy";
 import type { Deps } from "../deps.js";
+import { getMarketOddsHistory } from "../jobs/odds.js";
 import { fetchLive, getMarketRow, listMarkets, type MarketRow } from "../services/markets.js";
 import type { MarketView } from "@nana/chain";
 
@@ -37,6 +38,21 @@ export function marketsRouter(d: Deps): Router {
       res.json({ open: open.map((x) => card(x.row, x.live)), resolved: done.map((x) => card(x.row, x.live)) });
     } catch (err) {
       d.log.error({ err: String(err).slice(0, 300) }, "public markets");
+      res.status(500).json({ code: "INTERNAL" });
+    }
+  });
+
+  r.get("/markets/:id/history", async (req: ExpressReq, res: ExpressRes) => {
+    res.set("Cache-Control", "public, max-age=30");
+    const id = String(req.params.id);
+    if (!/^[a-z0-9.-]{3,80}$/.test(id)) return void res.status(404).json({ code: "NOT_FOUND" });
+    try {
+      const row = await getMarketRow(d, id);
+      if (!row) return void res.status(404).json({ code: "NOT_FOUND" });
+      const points = await getMarketOddsHistory(d, id);
+      res.json({ points });
+    } catch (err) {
+      d.log.error({ err: String(err).slice(0, 300) }, "public market history");
       res.status(500).json({ code: "INTERNAL" });
     }
   });
