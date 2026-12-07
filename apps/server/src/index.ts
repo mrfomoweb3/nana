@@ -9,6 +9,7 @@ import { oauthProviderAuthServerMetadata } from "@better-auth/oauth-provider";
 import { emailSignInEnabled, makeAuth } from "./auth.js";
 import { meRouter } from "./api/me.js";
 import { marketsRouter } from "./api/markets.js";
+import { leaderboardRouter } from "./api/leaderboard.js";
 import { startKeeper } from "./jobs/keeper.js";
 import { sql } from "@nana/db";
 import { buildDeps } from "./deps.js";
@@ -81,6 +82,7 @@ app.use(express.json({ limit: "64kb" }));
 // The signed-in person's dashboard (session cookie).
 app.use("/api", meRouter(d, auth));
 app.use("/api", marketsRouter(d));
+app.use("/api", leaderboardRouter(d));
 
 /** What the login page can offer. */
 app.get("/api/login-options", (_req: ExpressReq, res: ExpressRes) => {
