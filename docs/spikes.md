@@ -125,3 +125,43 @@ swap from a derived demo key, resolve, claim; confirm how to get mock USDC (Pred
 - **Settled (Dec 6):** same market, Pyth $58.860001 at publishTime 1796537700 (= 06:15:00 UTC exactly) vs line $58.70
   → YES; resolve tx 3JvyFLc2…, auto-claim paid 9.723954 demo dollars (claim tx 46mScrhS…). A first settle attempt hit
   an intermittent local DNS failure ("fetch failed") and simply retried on the next run — nothing was written.
+
+## Spike B4: PDA market authority + Pyth PriceUpdateV2 resolver — **YES** (2026-12-07)
+
+**Question (READY.md §3.4):** Can a pm-AMM market's `authority` be a PDA of a tiny program that only resolves from a verified Pyth `PriceUpdateV2` account?
+
+**Verdict: YES.** Confirmed from both the `@pm-amm/sdk@0.2.0` Anchor IDL and live resolved markets already running on Solana devnet. **Not built** (research-only per READY.md; wait for owner go-ahead).
+
+### 1. Evidence from `@pm-amm/sdk@0.2.0` IDL (`src/idl/pm_amm.json`, `dist/index.cjs`)
+
+- **`initialize_market`** (disc `[35,35,189,193,155,48,170,203]`): `authority` is `mut SIGNER`, with no curve restriction and no separate payer account — `authority` pays rent for `market`, `yes_mint`, `no_mint`, `vault`, and both Metaplex metadata accounts via `system_program::create_account`.
+  - **Key constraint:** Solana's `system_program::create_account` rejects debiting a program-owned account that carries data. Therefore the `authority` PDA **must be a system-owned, 0-data PDA** (`owner = SystemProgram`, `dataLen = 0`, funded with >= 0.028 SOL). Any resolver configuration (`feed_id`, `strike`, `expo`, `comparator`, `end_ts`) must live in a **separate** program-owned state PDA.
+- **`resolve_market`** (disc `[155,23,80,173,46,74,23,239]`): takes only `signer: ro SIGNER` and `market: mut`, checking `signer.key() == market.authority`. A standard `invoke_signed` CPI using the authority PDA's seeds satisfies it cleanly.
+- **`swap`**: `creator_usdc` is `mut OPTIONAL`, and `@pm-amm/sdk@0.2.0` (`dist/index.cjs:612`) already derives it with `allowOwnerOffCurve = true` (`getAssociatedTokenAddress(collateralMint, authority, true)`), so swaps work out of the box when `market.authority` is an off-curve PDA.
+- **`deposit_liquidity` & `claim_lp_residuals`**: take `signer` (any LP, not `market.authority`) and derive `lp_position = ["lp", market, signer]`. Nana's regular EOA (`LEARN_AUTHORITY` / `LEARN_TREASURY`) can keep seeding liquidity and reclaiming LP residuals directly — only `initialize_market` and `resolve_market` need the resolver PDA.
+
+### 2. Live on-chain devnet evidence (verified 2026-12-07)
+
+- **Existing PDA-authority markets on devnet:** scanned 12,908 pm-AMM markets (`443` B layout) on `GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y`; **3,057 already use off-curve (PDA) authorities**, including resolved markets.
+- **End-to-end live proof** on market `184ew21t415WJ7gPcnU3pJ2ft8ft7vWFsu5jTu5CbEx`, authority `5Q1oELkboALkuu4B5cthvwqro8HNXwdeQv4hhWMuVZCs` (off-curve, `owner = 11111111111111111111111111111111`, `dataLen = 0`, PDA of program `7Gc2s5TxfGmceUV3JjhMKesCpChkEVSmDE3QqUzEcy8d`):
+  - **Create tx** `5bHeUprvzhh5UnXLM8jy8tYm3g95dSn3feV2hpn97BT3b7kbEFtaDDPkd6o7oAo7HpZEyyGZRYn3nFTufNAoxAwp`: resolver program CPIs `pm_amm::InitializeMarket` (119,689 CU) + `DepositLiquidity` (546,097 CU) in one tx (`710,029` CU total, `err: null`).
+  - **Pyth-verified resolve tx** `3L3f2M4rrrRBiZ5y5ts4LtkgrpRMDPrQJ6XN2fwi8kbaqSnzdNb6cEVebRrkzJfCdCjP5N8GcbsQYxbpJv78cjfR` (`55,017` CU total, `18,030` lamports fee, `err: null`):
+    1. `rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ` (`Pyth Solana Receiver`) `PostUpdate` (30,467 CU) writes a verified `PriceUpdateV2` account.
+    2. Resolver program `SettleRound` (20,757 CU) reads `PriceUpdateV2` and CPIs `pm_amm::ResolveMarket` (8,958 CU) with the PDA authority (`winning_side=Yes`).
+    3. `CloseEncodedVaa` (1,194 CU) + `ReclaimRent` (2,449 CU) reclaim temporary Pyth VAA/update rent in the same tx.
+- **Pyth `PriceUpdateV2` accounts on devnet:** `rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ` (Receiver) and `pythWSnswVUd12oZpeFP8e9CVaEqJg25g1Vtc2biRsT` (Push Oracle) are live and executable. Push feed PDAs (134 B, disc `22f123639d7ef4cd`, `VerificationLevel::Full`): SOL `7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE`, BTC `4cSM2e6rvbGQUFiJbqytoVMi5GgghSMr8LwVrT9VPSPo`, ETH `42amVS4KgzR9rA28tkVYqVXjq9Qa8dcZQMbH5EYFX6XC`. Devnet push feeds can lag a few minutes (ETH observed ~3.5 min behind SOL), so for exact-second close (`|publish_time - end_ts| <= 5`), the pull flow (`PostUpdate` from Pyth Benchmarks/Hermes VAA + resolve + `CloseEncodedVaa`/`ReclaimRent`) is strictly better than reading the push account.
+
+### 3. Minimal resolver architecture (if approved to build)
+
+- **Accounts (2 PDAs):**
+  1. `authority` (`["authority"]` or `["authority", market_id_le]`): system-owned, 0-data PDA; acts as `market.authority` and rent payer for `initialize_market` / signer for `resolve_market`.
+  2. `rule` (`["rule", market]`): program-owned state PDA (~100 B) storing `{ market, feed_id: [u8; 32], strike_i64, strike_expo, comparator, end_ts, max_skew_secs, max_conf_bps }`.
+- **Instructions (2 required, 1 optional):**
+  1. `create_price_market`: creates `rule` PDA, transfers exact market rent from caller to `authority` PDA, CPIs `pm_amm::initialize_market` via `invoke_signed`. Caller then calls `pm_amm::deposit_liquidity` directly from EOA.
+  2. `resolve_from_pyth` (**permissionless**): checks `price_update.owner == PYTH_RECEIVER`, `VerificationLevel::Full`, `feed_id == rule.feed_id`, `|publish_time - rule.end_ts| <= max_skew_secs`, `conf * 10_000 <= price.unsigned_abs() * max_conf_bps` (<= 0.5%), compares scaled `i128` price vs strike, CPIs `pm_amm::resolve_market` via `invoke_signed`, and closes `rule` PDA to reclaim rent. No admin override instruction.
+  3. *(Optional)* `sweep_creator_fees`: transfers accumulated 1% swap fees from `authority`'s off-curve collateral ATA to Nana's treasury.
+
+### 4. Go / hold recommendation
+
+- **Feasibility:** 100% viable, low CU (~55k CU to settle), zero changes needed to pm-AMM or `@pm-amm/sdk`.
+- **Schedule trade-off:** Building, testing, and deploying a new Anchor Rust program (~200 LOC, ~1.5–2 devnet SOL deploy rent) plus wiring Wormhole/Pyth VAA posting into `apps/server/src/jobs/settle.ts` is ~0.5–1 day of work. Hold until the owner approves; keep current trusted-keeper settlement + published Pyth proofs as the safe V1 path.
