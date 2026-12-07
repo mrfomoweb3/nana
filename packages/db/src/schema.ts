@@ -127,6 +127,17 @@ export const markets = pgTable(
   (t) => [index("markets_network_status_closes_idx").on(t.network, t.status, t.closesAt), uniqueIndex("markets_pda_uq").on(t.network, t.marketPda)],
 );
 
+/** Periodic YES-odds snapshots sampled by the keeper for open markets (READY.md §2.2). */
+export const marketOdds = pgTable(
+  "market_odds",
+  {
+    marketId: text("market_id").notNull().references(() => markets.id, { onDelete: "cascade" }),
+    at: ts("at").notNull(),
+    yesPrice: numeric("yes_price").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.marketId, t.at] })],
+);
+
 export const intents = pgTable(
   "intents",
   {
