@@ -3,7 +3,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { build } from "esbuild";
 
-const WIDGETS = ["quote-card", "profile-card"];
+const WIDGETS = ["quote-card", "profile-card", "chart-card"];
 mkdirSync("dist", { recursive: true });
 const css = readFileSync("src/card.css", "utf8");
 

@@ -10,7 +10,8 @@
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "2.0.4",
-    "@nana/copy": "workspace:*"
+    "@nana/copy": "workspace:*",
+    "lightweight-charts": "5.3.0"
   },
   "devDependencies": {
     "esbuild": "0.25.12",

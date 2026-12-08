@@ -8,7 +8,7 @@ import { visibleTools, type ToolName } from "@nana/core";
 import type { Deps } from "../deps.js";
 import type { Session } from "../session.js";
 import { register, widgetUri, type ToolDef, type WidgetName } from "./define.js";
-import { analyzeChartTool, brainRecordTool } from "./tools/chart.js";
+import { analyzeChartTool, brainRecordTool, chartViewTool } from "./tools/chart.js";
 import { getLeaderboardTool } from "./tools/leaderboard.js";
 import { getMarketTool, listMarketsTool } from "./tools/markets.js";
 import { mySyncCodeTool, myProfileTool, setNicknameTool } from "./tools/profile.js";
@@ -36,6 +36,7 @@ const TOOLS: ToolDef<any>[] = [
   getLeaderboardTool,
   perpCheckTool,
   analyzeChartTool,
+  chartViewTool,
   brainRecordTool,
 ];
 
@@ -44,7 +45,19 @@ const widgetDir = fileURLToPath(new URL("../../../widgets/dist/", import.meta.ur
 const widgetFile = (w: WidgetName) => `${widgetDir}${w}.html`;
 
 export function buildServer(d: Deps, s: Session): McpServer {
-  const server = new McpServer({ name: "nana", version: pkg.version }, { instructions: SERVER_INSTRUCTIONS });
+  // title/icons/websiteUrl = MCP Implementation metadata (SDK 2.4.0 ImplementationSchema): what apps show as the name.
+  const site = d.env.WEB_URL.replace(/\/$/, "");
+  const server = new McpServer(
+    {
+      name: "nana",
+      title: "Nana",
+      version: pkg.version,
+      description: "Learn and trade Solana prediction markets by chatting.",
+      websiteUrl: site,
+      icons: [{ src: `${site}/nana-icon.svg`, mimeType: "image/svg+xml", sizes: ["any"] }],
+    },
+    { instructions: SERVER_INSTRUCTIONS },
+  );
   const allowed = new Set<ToolName>(visibleTools(s.type, d.env));
   const available = new Set(WIDGETS.filter((w) => existsSync(widgetFile(w))));
 

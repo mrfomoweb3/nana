@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { analyze, ChartLateError, fetchExchangeCandles, trackRecord, type Candle, type Timeframe } from "@nana/brain";
+import { analyze, ChartLateError, ema, fetchExchangeCandles, trackRecord, type BrainReport, type Candle, type Timeframe } from "@nana/brain";
 import { NO_CHART_FOR_EVENT, NOT_A_PROMISE } from "@nana/copy";
 import { brainCalls } from "@nana/db";
 import { and, desc, isNotNull } from "@nana/db";
@@ -22,11 +22,81 @@ export async function candlesFor(d: Deps, asset: "SOL" | "BTC" | "ETH", tf: Time
   return candles;
 }
 
+/** Bars the chart card gets (Coinbase returns up to 300). */
+const CARD_BARS = 300;
+const round = (n: number) => (Number.isFinite(n) ? Math.round(n * 1e4) / 1e4 : null);
+
+export type ChartMarket = { id: string; question: string; strike: number; closesAt: string; yes: number };
+
+/**
+ * Everything the interactive chart card draws: candles (time in seconds), EMA 20/50, the brain's floors and
+ * ceilings, 24 h change, and the market's strike line when there is one. Same shape for analyze_chart and chart_view.
+ */
+export function chartPayload(asset: "SOL" | "BTC" | "ETH", tf: Timeframe, candles: Candle[], report: Pick<BrainReport, "trend" | "rsi" | "supports" | "resistances">, market?: ChartMarket) {
+  const bars = candles.slice(-CARD_BARS);
+  const closes = candles.map((c) => c.c);
+  const cut = candles.length - bars.length;
+  const e20 = ema(closes, 20).slice(cut).map(round);
+  const e50 = ema(closes, 50).slice(cut).map(round);
+  const last = bars[bars.length - 1]!;
+  const dayAgo = [...candles].reverse().find((c) => c.t <= last.t - 86_400) ?? candles[0]!;
+  return {
+    asset,
+    timeframe: tf,
+    candles: bars.map((c) => ({ t: c.t, o: c.o, h: c.h, l: c.l, c: c.c, v: c.v })),
+    ema20: e20,
+    ema50: e50,
+    price: last.c,
+    change24h: dayAgo.c ? (last.c - dayAgo.c) / dayAgo.c : 0,
+    trend: report.trend,
+    rsi: Math.round(report.rsi),
+    supports: report.supports.slice(0, 2),
+    resistances: report.resistances.slice(0, 2),
+    source: "Coinbase",
+    // TradingView symbol for the same Coinbase pair. VERIFY https://www.tradingview.com/chart/?symbol=COINBASE%3ASOLUSD
+    tradingView: `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(`COINBASE:${asset}USD`)}`,
+    ...(market ? { market } : {}),
+  };
+}
+
+/** In-chat chart card only (MCP Apps visibility ["app"]): redraw for another timeframe, or refresh live. No brain call is logged. */
+export const chartViewTool = defineTool({
+  name: "chart_view",
+  title: "Chart data",
+  description: "Used by the chart card to switch timeframe and refresh prices. Not for the assistant: use analyze_chart.",
+  kind: "read",
+  appOnly: true,
+  input: z.object({
+    asset: z.enum(["SOL", "BTC", "ETH"]),
+    timeframe: z.enum(["1h", "4h", "1d"]),
+    market_id: z.string().min(1).max(80).optional(),
+  }),
+  async run(a, { d, s }) {
+    let market: ChartMarket | undefined;
+    if (a.market_id) {
+      const row = await getMarketRow(d, a.market_id);
+      if (row && !(s.type === "learner_child" && row.network !== "devnet") && row.kind === "price" && row.asset === a.asset && row.strike !== null) {
+        const live = (await fetchLive(d, row.network, [row.marketPda])).get(row.marketPda);
+        market = { id: row.id, question: row.question, strike: Number(row.strike), closesAt: row.closesAt.toISOString(), yes: live?.yesPrice ?? 0.5 };
+      }
+    }
+    let candles: Candle[];
+    try {
+      candles = await candlesFor(d, a.asset, a.timeframe);
+    } catch (err) {
+      if (err instanceof ChartLateError) return fail("learn", "CHART_LATE");
+      throw err;
+    }
+    const report = analyze({ asset: a.asset, timeframe: a.timeframe, candles, now: d.now(), callId: "chart-view", learn: true });
+    return ok("learn", [`${a.asset} ${a.timeframe} chart updated.`], { chart: chartPayload(a.asset, a.timeframe, candles, report, market) });
+  },
+});
+
 export const analyzeChartTool = defineTool({
   name: "analyze_chart",
   title: "Read the chart",
   description:
-    "Nana's chart brain: trend, RSI, normal move size, floors and ceilings, computed in code from live market prices. With a market_id it compares the chart's chance with the market price. Use its numbers exactly. It is a guide, not a promise.",
+    "Show a live, interactive chart (TradingView charting: candles, volume, EMA 20/50, floors and ceilings; with a market_id also the market's YES strike line) and Nana's chart brain read: trend, RSI, normal move size. Use it whenever the person asks for a chart or how a coin is moving. With a market_id it compares the chart's chance with the market price. Use its numbers exactly. It is a guide, not a promise.",
   kind: "read",
   widget: "chart-card",
   input: z.object({
@@ -40,6 +110,7 @@ export const analyzeChartTool = defineTool({
     let mode: "learn" | "real" = "learn";
     const tf = a.timeframe ?? "1h";
     let market: { marketId: string; strike: number; closesAt: string; marketYes: number } | undefined;
+    let question = "";
     if (a.market_id) {
       const row = await getMarketRow(d, a.market_id);
       if (!row || (s.type === "learner_child" && row.network !== "devnet")) return fail(mode, "NOT_FOUND");
@@ -50,6 +121,7 @@ export const analyzeChartTool = defineTool({
       const live = (await fetchLive(d, row.network, [row.marketPda])).get(row.marketPda);
       if (!live) return fail(mode, "RPC_BUSY");
       market = { marketId: row.id, strike: Number(row.strike), closesAt: row.closesAt.toISOString(), marketYes: live.yesPrice };
+      question = row.question;
     }
     let candles: Candle[];
     try {
@@ -80,8 +152,8 @@ export const analyzeChartTool = defineTool({
       report,
     });
     const lines = [...report.plain, ...(report.teach ?? []), NOT_A_PROMISE];
-    // chart-card draws the last 120 candles; send only what the view needs
-    return ok(mode, lines, { report, candles: candles.slice(-120) });
+    const chart = chartPayload(a.asset, tf, candles, report, market ? { id: market.marketId, question, strike: market.strike, closesAt: market.closesAt, yes: market.marketYes } : undefined);
+    return ok(mode, lines, { report, chart });
   },
 });
 

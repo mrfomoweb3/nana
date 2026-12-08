@@ -217,3 +217,20 @@ swap from a derived demo key, resolve, claim; confirm how to get mock USDC (Pred
   "Open in Solflare" when no wallet is injected, using the documented browse deeplinks
   (`https://phantom.com/ul/browse/<url>?ref=<ref>`, `https://solflare.com/ul/v1/browse/<url>?ref=<ref>`).
   Desktop Solflare already worked through Wallet Standard auto-detect. Not yet tried on a real phone.
+
+## Interactive chart card (TradingView charting) — 2026-12-08
+
+- `analyze_chart` now opens `ui://nana/chart-card.html`: TradingView **Lightweight Charts 5.3.0** (Apache-2.0, bundled
+  into the card, attribution logo on), so no outside script or nested iframe is needed. MCP Apps does let a card ask
+  for nested frames (`csp.frameDomains` in ext-apps 2.0.4), but whether Claude/ChatGPT honour it is unverified,
+  so the full TradingView site is a button (`openLink` to tradingview.com, COINBASE:<ASSET>USD) instead of a frame.
+- Draws candles + volume + EMA 20/50, the brain's floors/ceilings (max 2 each) and, with a market, the YES strike
+  line; crosshair OHLC readout; zoom/pan by mouse and touch; opens on the latest 120 of 300 bars. 1H/4H/1D and a 30 s
+  live refresh (keeps the zoom) use the new app-only `chart_view` tool (no brain_calls row). "Bet YES/NO" and
+  "Explain this chart" hand a message to the chat (`sendMessage`, falls back to `updateModelContext`); "Expand" asks
+  for fullscreen when the host offers it. `get_brain_track_record` (same card) shows its text.
+- `chart.test.ts` (4 tests): 300 bars, EMAs aligned, 24 h change, ≤2 levels, strike passed through, short history.
+- `scripts/chart-flow.ts` on a local server: ALL PASSED (card linked, chart_view app-only, HTML served as an MCP App).
+  Price data skipped there: this machine can't reach api.exchange.coinbase.com (DNS); production already fetches it.
+- Rendered in the local AppBridge host with the real payload builder (simulated SOL candles): dark 680 px, light
+  360 px phone width, 4H tap → chart_view:4h, height follows content. Not yet seen inside claude.ai / ChatGPT.

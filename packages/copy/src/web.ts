@@ -250,6 +250,32 @@ export const web = {
   },
 
   /** Profile (in-chat profile card + dashboard header). Same profile in every chat and on the web. */
+  /** In-chat interactive chart card (analyze_chart). Charting by TradingView Lightweight Charts. */
+  chartCard: {
+    tf: { "1h": "1H", "4h": "4H", "1d": "1D" },
+    trend: { up: "Trending up", down: "Trending down", sideways: "Sideways" },
+    rsi: "RSI {rsi}",
+    change: "{pct} in 24h",
+    live: "Live",
+    loading: "Loading the chart…",
+    late: "Prices are late right now. Try again in a minute.",
+    legend: { ema20: "EMA 20", ema50: "EMA 50", floor: "Floor", ceiling: "Ceiling", strike: "YES above {price}" },
+    ohlc: "O {o}  H {h}  L {l}  C {c}",
+    market: "Market: {q}",
+    yesChance: "Market says {pct} YES",
+    closes: "Closes {time}",
+    betYes: "Bet YES",
+    betNo: "Bet NO",
+    explain: "Explain this chart",
+    expand: "Expand",
+    tradingView: "Full chart on TradingView ↗",
+    source: "Prices: {source}. Floors and ceilings: Nana's chart brain. A guide, not a promise.",
+    ask: {
+      yes: "Put 5 demo dollars on YES for this market: {q}",
+      no: "Put 5 demo dollars on NO for this market: {q}",
+      explain: "Explain this {asset} {tf} chart in simple words: trend, floors and ceilings, and what they mean for me.",
+    },
+  },
   profile: {
     eyebrow: "Your Nana profile",
     wallet: "Practice wallet · Solana devnet",
