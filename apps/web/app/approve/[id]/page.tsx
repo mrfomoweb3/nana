@@ -172,6 +172,17 @@ export default async function ApprovePage({ params }: { params: Promise<{ id: st
               {s.network === "devnet" ? (
                 <>
                   <LearnConfirm id={s.id} />
+                  <details className="group rounded-2xl border border-line bg-white/[0.02] p-4 open:pb-5">
+                    <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 font-bold text-fg">
+                      <span>
+                        <span className="block text-sm font-normal text-fg-3">{a.byo.or}</span>
+                        {a.byo.title}
+                      </span>
+                      <span aria-hidden className="text-fg-2 transition-transform group-open:rotate-45">+</span>
+                    </summary>
+                    <p className="mb-4 mt-3 text-sm leading-relaxed text-fg-2">{a.byo.hint}</p>
+                    <ApprovePanel id={s.id} network="devnet" mode="learn" />
+                  </details>
                   <Trust lines={a.learn.trust} />
                 </>
               ) : (

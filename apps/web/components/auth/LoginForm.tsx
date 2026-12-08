@@ -15,6 +15,8 @@ export function LoginForm({ email: emailOn, next }: { email: boolean; next?: str
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);
   const [otp, setOtp] = useState("");
+  const [haveCode, setHaveCode] = useState(false);
+  const [code, setCode] = useState("");
 
   async function run(fn: () => Promise<{ data: unknown; error: unknown }>) {
     setBusy(true);
@@ -38,6 +40,42 @@ export function LoginForm({ email: emailOn, next }: { email: boolean; next?: str
           {busy ? L.working : L.guest}
         </button>
         <p className="mt-2 text-center text-sm text-fg-2">{L.guestNote}</p>
+      </div>
+
+      {/* Same profile as another chat or browser: one-time sync code from the profile there. */}
+      <div className="rounded-3xl border border-line bg-white/[0.02] p-4">
+        {!haveCode ? (
+          <button type="button" className={secondary} disabled={busy} onClick={() => setHaveCode(true)}>
+            {L.haveProfile}
+          </button>
+        ) : (
+          <form
+            className="flex flex-col gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void run(() => authClient.$fetch("/sign-in/sync-code", { method: "POST", body: { code } }) as Promise<{ data: unknown; error: unknown }>);
+            }}
+          >
+            <p className="text-sm leading-relaxed text-fg-2">{L.haveProfileNote}</p>
+            <label className="text-sm text-fg-2" htmlFor="sync">
+              {L.syncLabel}
+            </label>
+            <input
+              id="sync"
+              required
+              autoComplete="one-time-code"
+              autoCapitalize="characters"
+              placeholder={L.syncPlaceholder}
+              maxLength={7}
+              value={code}
+              onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ""))}
+              className={`${field} font-mono tracking-[0.3em]`}
+            />
+            <button type="submit" className={primary} disabled={busy || code.replace(/-/g, "").length !== 6}>
+              {busy ? L.working : L.useCode}
+            </button>
+          </form>
+        )}
       </div>
 
       <div className="flex items-center gap-3 text-sm text-fg-3" aria-hidden>

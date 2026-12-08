@@ -64,6 +64,32 @@ export const chat = {
     ],
     dashboard: (url: string) => `Your dashboard: ${url}`,
   },
+  /** Profile (my_profile, set_nickname, get_sync_code). The profile is the same in every chat and on the web. */
+  profile: {
+    hello: (a: { name: string }) => `${a.name}'s Nana profile`,
+    created: "I made your practice wallet and put demo dollars in it. It's yours in every chat where you add Nana.",
+    wallet: (a: { address: string; url: string }) => `Wallet (Solana devnet): ${a.address} — ${a.url}`,
+    money: (a: { balance: string; inBets: string; open: number }) => `Demo money: ${a.balance}. In open bets: ${a.inBets} (${a.open} open).`,
+    record: (a: { bets: number; wins: number; pnl: string; rank: string }) => `Record: ${a.wins} won of ${a.bets} bets, profit ${a.pnl}, ${a.rank}.`,
+    rank: (a: { rank: number; players: number }) => `#${a.rank} of ${a.players} on the leaderboard`,
+    unranked: "not on the leaderboard yet",
+    syncedEmail: (a: { email: string }) => `Signed in with ${a.email}: sign in with the same email in any chat or on the web to get this profile.`,
+    syncedCode: "To use this same profile in another chat (like ChatGPT) or on the web, ask me for a sync code.",
+    dashboard: (a: { url: string }) => `Open your dashboard (signs you in, works once for 10 minutes): ${a.url}`,
+    nickname: (a: { name: string }) => `Done. You're ${a.name} now, in every chat and on the leaderboard.`,
+    code: (a: { code: string; until: string }) => `Your sync code: ${a.code} (works once, until ${a.until}).`,
+    codeHow: [
+      "In another chat: add Nana, and on the Nana sign-in page pick “I already have a Nana profile”, then type the code.",
+      "On the web: open the Nana dashboard sign-in page and use the same option.",
+      "Keep it to yourself: anyone with the code can use your profile until it expires.",
+    ],
+  },
+  /** Results of the in-chat bet card's own calls (the person's taps), shown to the model as plain lines. */
+  card: {
+    checked: "Price checked just now.",
+    moved: "The price moved more than 2%. Nothing was placed. The card shows the new numbers.",
+    done: (a: { shares: string; url: string }) => `Bet placed. ${a.shares} on Solana devnet: ${a.url}`,
+  },
   leaderboard: {
     empty: "No Learn bets on the board yet. Place a demo-money bet to take #1.",
     title: "Top Learn players (demo money):",

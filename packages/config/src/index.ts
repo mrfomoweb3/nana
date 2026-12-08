@@ -94,6 +94,13 @@ export const envSchema = z.object({
   JUP_JLP_POOL: z.string().optional(), // VERIFY §2.5
   GLOAM_API_KEY: z.string().optional(),
   ALERT_WEBHOOK_URL: z.url().optional(),
+  /** World ID 4.0 ("one human, one profile"). All three from developer.world.org; off unless all are set. */
+  WORLD_APP_ID: z.string().startsWith("app_").optional(),
+  WORLD_RP_ID: z.string().startsWith("rp_").optional(),
+  WORLD_RP_SIGNING_KEY: z.string().min(1).optional(),
+  WORLD_ACTION: z.string().min(1).default("nana-one-human"),
+  /** "staging" = test with simulator.worldcoin.org. */
+  WORLD_ENV: z.enum(["production", "staging"]).default("production"),
   ADMIN_EMAILS: csv(""),
   /** Local testing only: accept "Bearer dev:<userId>". Refused when NODE_ENV=production. */
   NANA_DEV_AUTH: bool(false),

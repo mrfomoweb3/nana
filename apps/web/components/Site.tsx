@@ -12,7 +12,7 @@ export function SiteNav() {
       <div className="mx-3 hidden h-5 w-px bg-white/10 sm:block" />
       {[
         ["/markets", web.nav.markets],
-        ["/learn", web.nav.learn],
+        ["/leaderboard", web.nav.leaderboard],
         ["/dashboard", web.nav.dashboard],
       ].map(([href, label]) => (
         <Link key={href} href={href!} className="hidden rounded-full px-3 py-2 text-sm text-fg-2 transition-colors hover:text-fg sm:inline-block">

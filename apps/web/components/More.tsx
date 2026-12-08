@@ -1,6 +1,7 @@
 import { atr, realisedVol, type Candle } from "@nana/brain";
 import { web } from "@nana/copy";
-import type { BoardMarket } from "@/lib/board";
+import Link from "next/link";
+import type { MarketCard } from "@/lib/markets-api";
 
 export const Eyebrow = ({ children }: { children: React.ReactNode }) => (
   <p className="flex items-center gap-2 text-sm text-fg-2">
@@ -29,7 +30,7 @@ function Spark({ values, bands }: { values: number[]; bands?: [number, number] }
   );
 }
 
-export function Board({ markets }: { markets: BoardMarket[] | null }) {
+export function Board({ markets }: { markets: MarketCard[] | null }) {
   const b = web.board;
   return (
     <section className="card px-6 py-12 sm:px-10">
@@ -40,38 +41,35 @@ export function Board({ markets }: { markets: BoardMarket[] | null }) {
         <p className="mt-8 text-fg-2">{b.empty}</p>
       ) : (
         <ul className="mt-8 grid gap-3 md:grid-cols-2">
-          {markets.map((m) => {
-            const pct = Math.round(m.yes * 100);
+          {markets.slice(0, 6).map((m) => {
+            const pct = m.yes === null ? null : Math.round(m.yes * 100);
             return (
-              <li key={m.pda} className="rounded-2xl border border-line bg-panel-2/60 p-4">
-                <div className="flex items-start justify-between gap-4">
-                  <p className="text-fg">{m.name}</p>
-                  <a
-                    href={`https://solscan.io/account/${m.pda}?cluster=devnet`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="shrink-0 rounded-full border border-line-strong px-2.5 py-1 text-xs text-fg-2 hover:text-fg"
-                  >
-                    Solscan ↗
-                  </a>
-                </div>
-                <div className="mt-3 flex h-2 overflow-hidden rounded-full bg-white/10" aria-hidden>
-                  <div className="rounded-full bg-white" style={{ width: `${pct}%` }} />
-                </div>
-                <div className="mt-2 flex justify-between text-xs text-fg-3">
-                  <span>
-                    {b.yes} <span className="font-[family-name:var(--font-display)] text-sm tabular-nums text-fg">{pct}%</span>
-                  </span>
-                  <span>
-                    {b.ends} {new Date(m.endTs * 1000).toUTCString().slice(5, 22)} UTC
-                  </span>
-                </div>
+              <li key={m.id}>
+                <Link href={`/m/${m.id}`} className="block h-full rounded-2xl border border-line bg-panel-2/60 p-4 transition-colors hover:bg-white/[0.05]">
+                  <p className="text-pretty text-fg">{m.question}</p>
+                  <div className="mt-3 flex h-2 overflow-hidden rounded-full bg-white/10" aria-hidden>
+                    <div className="rounded-full bg-white" style={{ width: `${pct ?? 0}%` }} />
+                  </div>
+                  <div className="mt-2 flex justify-between text-xs text-fg-3">
+                    <span>
+                      {b.yes} <span className="font-[family-name:var(--font-display)] text-sm tabular-nums text-fg">{pct === null ? "—" : `${pct}%`}</span>
+                    </span>
+                    <span>
+                      {b.ends} {m.closesText}
+                    </span>
+                  </div>
+                </Link>
               </li>
             );
           })}
         </ul>
       )}
-      <p className="mt-4 text-xs text-fg-3">{b.note}</p>
+      <p className="mt-4 text-xs text-fg-3">
+        {b.note}{" "}
+        <Link href="/markets" className="font-bold text-fg-2 underline underline-offset-4 hover:text-fg">
+          {b.all} →
+        </Link>
+      </p>
     </section>
   );
 }

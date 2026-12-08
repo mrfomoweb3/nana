@@ -11,6 +11,8 @@ import type { Auth } from "../auth.js";
 import type { Deps } from "../deps.js";
 import { loadSession, type Session } from "../session.js";
 import { listMarkets } from "../services/markets.js";
+import { verifyWorld, worldEnabled, worldRequest } from "../services/world.js";
+import { createSyncCode, prettyCode, profileFor, setNickname } from "../services/profile.js";
 import { LearnError, activity, demoBalance, demoWallet, learnPositions, placeLearnBuy, placeLearnSell, quoteLearnBuy, topUp } from "../services/learn.js";
 
 const learn = (m: bigint) => money(m, "learn");
@@ -45,15 +47,48 @@ export function meRouter(d: Deps, auth: Auth): Router {
   };
 
   r.get("/me", handle(async (s, _req, res) => {
-    const w = await demoWallet(d, s.userId);
-    const bal = await demoBalance(d, w.keypair.publicKey);
+    const p = await profileFor(d, s);
     res.json({
       nickname: s.nickname,
       type: s.type,
       realReady: Boolean(s.realGateAt) && d.env.FEATURE_REAL_MODE && s.type !== "learner_child",
       realAvailable: d.env.FEATURE_REAL_MODE && s.type !== "learner_child",
-      demo: { wallet: w.keypair.publicKey.toBase58(), balance: bal.toString(), balanceText: learn(bal), start: d.env.LEARN_START_USDC },
+      demo: { wallet: p.wallet.address, balance: p.balance.toString(), balanceText: p.balanceText, start: d.env.LEARN_START_USDC },
+      // Profile (same in every chat): added fields only, the ones above are frozen (READY.md §2).
+      profile: {
+        synced: p.synced,
+        email: p.email,
+        memberSince: p.memberSince,
+        explorer: p.wallet.explorer,
+        inPositions: p.inPositions.toString(),
+        inPositionsText: p.inPositionsText,
+        openBets: p.openBets,
+        stats: { ...p.stats, pnl: p.stats.pnl.toString() },
+        human: p.human,
+        worldAvailable: worldEnabled(d.env),
+      },
     });
+  }));
+
+  r.post("/me/nickname", handle(async (s, req, res) => {
+    const b = z.object({ nickname: z.string().min(1).max(40) }).strict().safeParse(req.body);
+    if (!b.success) return void res.status(400).json({ code: "BAD_NICKNAME", message: errorText("BAD_NICKNAME") });
+    res.json({ nickname: await setNickname(d, s.userId, b.data.nickname) });
+  }));
+
+  r.post("/me/sync-code", handle(async (s, _req, res) => {
+    const c = await createSyncCode(d, s.userId);
+    res.json({ code: prettyCode(c.code), expiresAt: c.expiresAt.toISOString(), expiresText: utcShort(c.expiresAt) });
+  }));
+
+  /** World ID: a signed request for IDKit (GET), then the proof from World App (POST). See services/world.ts. */
+  r.get("/me/world", handle(async (s, _req, res) => {
+    res.json(worldRequest(d.env, s.userId));
+  }));
+
+  r.post("/me/world", handle(async (s, req, res) => {
+    const v = await verifyWorld(d, s.userId, req.body);
+    res.json({ human: true, verifiedAt: v.verifiedAt.toISOString() });
   }));
 
   r.get("/me/positions", handle(async (s, _req, res) => {

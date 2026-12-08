@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { web } from "@nana/copy";
 import { PageHeader, SiteFooter } from "@/components/Site";
-import { getMarket, type MarketDetail } from "@/lib/markets-api";
+import { OddsChart } from "@/components/OddsChart";
+import { getHistory, getMarket, type MarketDetail } from "@/lib/markets-api";
 
 /** /m/[id] (PRD S1): one market — odds now, rules, and once settled the proof (Pyth price, publish time, transactions). */
 export const revalidate = 15;
@@ -54,7 +55,7 @@ function Proof({ m }: { m: MarketDetail }) {
 
 export default async function MarketPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const r = await getMarket(id);
+  const [r, h] = await Promise.all([getMarket(id), getHistory(id)]);
   if (typeof r === "string") {
     return (
       <main className="flex w-full flex-col gap-2 py-2">
@@ -89,6 +90,14 @@ export default async function MarketPage({ params }: { params: Promise<{ id: str
       </PageHeader>
 
       {settled && m.proof ? <Proof m={m} /> : null}
+
+      {typeof h !== "string" ? (
+        <section aria-labelledby="odds-h" className="card p-6 sm:p-9">
+          <h2 id="odds-h" className="font-[family-name:var(--font-display)] text-3xl font-light tracking-tight">{t.chart.title}</h2>
+          <p className="mt-2 text-fg-2">{t.chart.sub}</p>
+          <OddsChart points={h.points} />
+        </section>
+      ) : null}
 
       <section aria-labelledby="rules-h" className="card p-6 sm:p-9">
         <h2 id="rules-h" className="font-[family-name:var(--font-display)] text-3xl font-light tracking-tight">{t.rules}</h2>

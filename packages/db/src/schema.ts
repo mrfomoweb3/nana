@@ -46,7 +46,28 @@ export const users = pgTable("users", {
   ageAttested: boolean("age_attested").notNull().default(false),
   selfExcludedUntil: ts("self_excluded_until"),
   deletedAt: ts("deleted_at"),
+  /** Set when the person proved they're a unique human with World ID (see world_ids). */
+  humanVerifiedAt: ts("human_verified_at"),
 });
+
+/**
+ * One World ID per profile and one profile per World ID. The nullifier is stable per person + app + action
+ * (docs.world.org/world-id/concepts), so the unique pair stops one human from backing several profiles.
+ * Stored as the decimal string World returns.
+ */
+export const worldIds = pgTable(
+  "world_ids",
+  {
+    nullifier: text("nullifier").notNull(),
+    action: text("action").notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    credential: text("credential").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.nullifier, t.action] }), uniqueIndex("world_ids_user_action_uq").on(t.userId, t.action)],
+);
 
 export const groups = pgTable("groups", {
   id: uuid("id").primaryKey().defaultRandom(),

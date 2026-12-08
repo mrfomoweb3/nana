@@ -83,7 +83,7 @@ Do them in this order. One branch and one pull request per task.
 ## 5. Status (each side ticks its own boxes)
 
 - [x] B1 leaderboard · [ ] B2 odds history · [ ] B3 byo wallet · [ ] B4 PDA spike
-- [ ] F1 leaderboard page · [ ] F2 odds chart · [ ] F3 byo wallet UI · [ ] F4 legal pages · [ ] F5 video + README
+- [x] F1 leaderboard page · [x] F2 odds chart · [x] F3 byo wallet UI · [x] F4 legal pages · [ ] F5 video + README
 
 ## 6. Rules for both agents (from CLAUDE.md, short version)
 

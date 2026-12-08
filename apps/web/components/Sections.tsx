@@ -1,4 +1,6 @@
+import Link from "next/link";
 import { web } from "@nana/copy";
+import type { LeaderRow } from "@/lib/markets-api";
 import { Head } from "./Heads";
 import { NanaMark } from "./Logo";
 
@@ -16,15 +18,15 @@ const Pill = ({ children }: { children: React.ReactNode }) => (
   </span>
 );
 
-export type Stats = { markets: number | null; trades: number | null; learners: number | null; volumeUsd: number | null };
+export type Stats = { open: number | null; settled: number | null; players: number | null; bets: number | null };
 
 export function StatsStrip({ s }: { s: Stats }) {
-  const fmt = (n: number | null, usd = false) => (n === null ? "—" : usd ? `$${Math.round(n).toLocaleString("en-US")}` : n.toLocaleString("en-US"));
+  const fmt = (n: number | null) => (n === null ? "—" : n.toLocaleString("en-US"));
   const items: [string, string][] = [
-    [web.stats.markets, fmt(s.markets)],
-    [web.stats.trades, fmt(s.trades)],
-    [web.stats.learners, fmt(s.learners)],
-    [web.stats.volume, fmt(s.volumeUsd, true)],
+    [web.stats.open, fmt(s.open)],
+    [web.stats.settled, fmt(s.settled)],
+    [web.stats.players, fmt(s.players)],
+    [web.stats.bets, fmt(s.bets)],
   ];
   return (
     <section aria-label="Live numbers" className="card grid grid-cols-2 divide-line sm:grid-cols-4 sm:divide-x">
@@ -48,12 +50,12 @@ function ChatMock() {
         </div>
         <div className="space-y-3 pt-4 text-sm">
           <div className="flex items-end justify-end gap-2">
-            <p className="w-fit max-w-[80%] rounded-2xl rounded-br-md bg-white/10 px-3 py-2">Will SOL be above $75 tomorrow?</p>
+            <p className="w-fit max-w-[80%] rounded-2xl rounded-br-md bg-white/10 px-3 py-2">What hourly markets are open?</p>
             <Head n={28} size={28} />
           </div>
           <div className="rounded-2xl border border-line bg-panel-2 p-3">
             <p className="mb-2 text-[11px] font-bold text-learn">🧪 Learn mode — demo money</p>
-            <p className="text-fg">SOL above $75 at 16:00 UTC</p>
+            <p className="text-fg">SOL above $60.00 at 16:00 UTC</p>
             <div className="mt-3 flex h-2.5 overflow-hidden rounded-full bg-white/10">
               <div className="w-[40%] rounded-full bg-white" />
             </div>
@@ -61,13 +63,13 @@ function ChatMock() {
               <span>YES 40%</span>
               <span>NO 60%</span>
             </div>
-            <p className="mt-3 text-xs leading-relaxed text-fg-2">Market says 40%. Chart says 31%. YES looks expensive. The chart can't see news.</p>
+            <p className="mt-3 text-xs leading-relaxed text-fg-2">Market says 40%. Chart says 31%. YES looks pricey. The chart can't see news. Not financial advice.</p>
           </div>
           <div className="flex items-end justify-end gap-2">
-            <p className="w-fit max-w-[80%] rounded-2xl rounded-br-md bg-white/10 px-3 py-2">Put 20 demo dollars on NO.</p>
+            <p className="w-fit max-w-[80%] rounded-2xl rounded-br-md bg-white/10 px-3 py-2">Put 5 demo dollars on NO.</p>
             <Head n={28} size={28} />
           </div>
-          <p className="w-fit rounded-2xl rounded-bl-md border border-line px-3 py-2 text-fg-2">Done. You bought 32.1 NO shares. Most you can lose: 20 demo dollars.</p>
+          <p className="w-fit rounded-2xl rounded-bl-md border border-line px-3 py-2 text-fg-2">Here is your link. Check the numbers, then tap Confirm bet. Most you can lose: 5 demo dollars.</p>
         </div>
       </div>
     </div>
@@ -107,7 +109,7 @@ export function HowItWorks() {
 function QuoteMock() {
   return (
     <div className="mt-5 rounded-2xl border border-line bg-panel-2 p-4" aria-label="Example quote">
-      <p className="mb-3 text-[11px] font-bold text-real">💵 Real money</p>
+      <p className="mb-3 text-[11px] font-bold text-learn">{web.quote.badge}</p>
       <p className="text-sm text-fg">{web.quote.title}</p>
       <dl className="mt-3 divide-y divide-line text-sm">
         {web.quote.rows.map(([k, v]) => (
@@ -137,7 +139,7 @@ function Bars() {
   );
 }
 
-export function Features() {
+export function Features({ leaders }: { leaders: LeaderRow[] | null }) {
   const f = web.features;
   const Card = ({ title, body, children, className = "" }: { title: string; body: string; children?: React.ReactNode; className?: string }) => (
     <article className={`rounded-3xl border border-line bg-panel-2/60 p-6 ${className}`}>
@@ -165,8 +167,8 @@ export function Features() {
           <div className="mt-5 grid grid-cols-3 gap-2 text-center" aria-label="Example perp">
             {[
               ["Up", "SOL"],
-              ["1.5x", "Leverage"],
-              ["$0.62", "Most you can lose"],
+              ["2x", "Leverage"],
+              ["−50%", "Wiped out if SOL falls"],
             ].map(([a, b]) => (
               <div key={b} className="rounded-2xl border border-line bg-panel p-3">
                 <p className="font-[family-name:var(--font-display)] text-2xl font-light tabular-nums">{a}</p>
@@ -191,22 +193,25 @@ export function Features() {
         </Card>
         <Card title={f.safety.t} body={f.safety.d} className="md:col-span-2" />
         <Card title={f.family.t} body={f.family.d} className="md:col-span-6">
-          <ol className="mt-5 grid gap-2 sm:grid-cols-3" aria-label="Leaderboard example">
-            {[
-              ["1", "Grandma 🌻", "+18%", 7],
-              ["2", "Kid 🚀", "+11%", 20],
-              ["3", "Dad 🎸", "+4%", 30],
-            ].map(([r, n, p, h]) => (
-              <li key={n as string} className="flex items-center justify-between rounded-2xl border border-line bg-panel px-4 py-3">
-                <span className="text-fg-3">{r}</span>
-                <span className="flex items-center gap-2.5 text-fg">
-                  <Head n={h as number} size={34} />
-                  {n}
-                </span>
-                <span className="tabular-nums text-learn">{p}</span>
-              </li>
-            ))}
-          </ol>
+          {leaders?.length ? (
+            <ol className="mt-5 grid gap-2 sm:grid-cols-3" aria-label={f.family.t}>
+              {leaders.slice(0, 3).map((r, i) => (
+                <li key={r.rank} className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-panel px-4 py-3">
+                  <span className="text-fg-3">{r.rank}</span>
+                  <span className="flex min-w-0 items-center gap-2.5 text-fg">
+                    <Head n={[7, 20, 30][i] ?? 7} size={34} />
+                    <span className="truncate">{r.name}</span>
+                  </span>
+                  <span className={`shrink-0 tabular-nums ${r.pnlText.startsWith("-") ? "text-rose-200" : "text-learn"}`}>{r.pnlText.replace(" demo dollars", "").replace(" demo dollar", "")}</span>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="mt-5 text-fg-2">{f.family.empty}</p>
+          )}
+          <Link href="/leaderboard" className="mt-4 inline-block font-bold text-fg underline underline-offset-4">
+            {f.family.more} →
+          </Link>
         </Card>
       </div>
     </section>

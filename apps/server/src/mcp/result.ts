@@ -23,5 +23,5 @@ export function fail(mode: Mode, code: ErrorCode, vars: Record<string, string | 
   const v: Record<string, string | number> = {};
   for (const [k, x] of Object.entries(vars)) v[k] = typeof x === "bigint" ? money(x, mode) : x;
   const text = `${banner(mode)}\n${errorText(code, v)}`;
-  return { isError: true, content: [{ type: "text", text }], structuredContent: { mode, errorCode: code } };
+  return { isError: true, content: [{ type: "text", text }], structuredContent: { mode, errorCode: code, message: errorText(code, v) } };
 }
