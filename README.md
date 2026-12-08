@@ -13,6 +13,8 @@ Nana is an MCP server and web app for people who already use Claude or ChatGPT b
 - **Markets and proofs:** https://nana.mrfomolabs.xyz/markets · **Leaderboard:** https://nana.mrfomolabs.xyz/leaderboard
 
 > 🎥 **Demo video (68 s, narrated):** [docs/media/nana-explainer.mp4](docs/media/nana-explainer.mp4)
+>
+> _Prices in the video are for illustration. The live devnet markets use the real Pyth price at the time._
 
 [![The bet card in Claude: exact numbers and a Confirm button only you can press](docs/screenshot.png)](docs/media/nana-explainer.mp4)
 
