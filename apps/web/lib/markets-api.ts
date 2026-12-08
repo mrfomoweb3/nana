@@ -37,3 +37,12 @@ async function get<T>(path: string): Promise<T | "notFound" | "offline"> {
 
 export const getMarkets = () => get<{ open: MarketCard[]; resolved: MarketCard[] }>("/api/markets");
 export const getMarket = (id: string) => (/^[a-z0-9.-]{3,80}$/.test(id) ? get<MarketDetail>(`/api/markets/${id}`) : Promise.resolve("notFound" as const));
+
+/** Mirrors READY.md §2.2: GET /api/markets/:id/history. `t` is unix seconds, `yes` is 0–1, oldest first. */
+export type OddsPoint = { t: number; yes: number };
+export const getHistory = (id: string) =>
+  /^[a-z0-9.-]{3,80}$/.test(id) ? get<{ points: OddsPoint[] }>(`/api/markets/${id}/history`) : Promise.resolve("notFound" as const);
+
+/** Mirrors READY.md §2.1: GET /api/leaderboard. `pnl` is micro-units as a decimal string; `pnlText` is final copy. */
+export type LeaderRow = { rank: number; name: string; pnl: string; pnlText: string; bets: number; wins: number };
+export const getLeaderboard = () => get<{ asOf: string; rows: LeaderRow[] }>("/api/leaderboard");

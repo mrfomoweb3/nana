@@ -11,19 +11,25 @@ import { register, widgetUri, type ToolDef, type WidgetName } from "./define.js"
 import { analyzeChartTool, brainRecordTool } from "./tools/chart.js";
 import { getLeaderboardTool } from "./tools/leaderboard.js";
 import { getMarketTool, listMarketsTool } from "./tools/markets.js";
+import { mySyncCodeTool, myProfileTool, setNicknameTool } from "./tools/profile.js";
 import { startTool } from "./tools/start.js";
-import { claimWinningsTool, createTradeLinkTool, explainMarketTool, getPositionsTool, learnMoneyTool, perpCheckTool, quoteBetTool } from "./tools/trade.js";
+import { claimWinningsTool, createTradeLinkTool, explainMarketTool, getPositionsTool, learnMoneyTool, perpCheckTool, quoteBetTool, tradeLinkConfirmTool, tradeLinkQuoteTool } from "./tools/trade.js";
 
 const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const TOOLS: ToolDef<any>[] = [
   startTool,
+  myProfileTool,
+  setNicknameTool,
+  mySyncCodeTool,
   listMarketsTool,
   getMarketTool,
   explainMarketTool,
   quoteBetTool,
   createTradeLinkTool,
+  tradeLinkQuoteTool,
+  tradeLinkConfirmTool,
   getPositionsTool,
   claimWinningsTool,
   learnMoneyTool,
@@ -33,7 +39,7 @@ const TOOLS: ToolDef<any>[] = [
   brainRecordTool,
 ];
 
-const WIDGETS: WidgetName[] = ["market-card", "chart-card", "quote-card", "portfolio-card", "lesson-card", "leaderboard-card", "receipt-card"];
+const WIDGETS: WidgetName[] = ["market-card", "chart-card", "quote-card", "portfolio-card", "lesson-card", "leaderboard-card", "receipt-card", "profile-card"];
 const widgetDir = fileURLToPath(new URL("../../../widgets/dist/", import.meta.url));
 const widgetFile = (w: WidgetName) => `${widgetDir}${w}.html`;
 
@@ -57,7 +63,7 @@ export function buildServer(d: Deps, s: Session): McpServer {
 
   for (const t of TOOLS) {
     if (!allowed.has(t.name)) continue; // §8: child sessions never even see real-money tools
-    register(server, t, { d, s }, t.widget ? available.has(t.widget) : false);
+    register(server, t, { d, s }, t.appOnly ? available.has("quote-card") : t.widget ? available.has(t.widget) : false);
   }
   return server;
 }

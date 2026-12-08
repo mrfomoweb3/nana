@@ -8,7 +8,7 @@ import type { Deps } from "../deps.js";
 import type { Session } from "../session.js";
 import { fail } from "./result.js";
 
-export type WidgetName = "market-card" | "chart-card" | "quote-card" | "portfolio-card" | "lesson-card" | "leaderboard-card" | "receipt-card";
+export type WidgetName = "market-card" | "chart-card" | "quote-card" | "portfolio-card" | "lesson-card" | "leaderboard-card" | "receipt-card" | "profile-card";
 export const widgetUri = (w: WidgetName) => `ui://nana/${w}.html`;
 
 export type ToolCtx = { d: Deps; s: Session };
@@ -20,6 +20,8 @@ export type ToolDef<S extends z.ZodObject> = {
   input: S;
   kind: "read" | "write";
   widget?: WidgetName;
+  /** MCP Apps visibility ["app"]: only the in-chat card can call it; the model never sees it. Needs widgets. */
+  appOnly?: boolean;
   run: (args: z.infer<S>, ctx: ToolCtx) => Promise<CallToolResult>;
 };
 
@@ -47,7 +49,10 @@ export function register<S extends z.ZodObject>(server: McpServer, t: ToolDef<S>
     inputSchema: t.input.strict(),
     annotations: annotationsFor(t.kind, t.title),
   };
-  if (t.widget && widgetsAvailable) {
+  if (t.appOnly) {
+    if (!widgetsAvailable) return; // no card to call it, so don't expose it at all
+    registerAppTool(server, t.name, { ...config, _meta: { ui: { visibility: ["app"] } } }, cb as never);
+  } else if (t.widget && widgetsAvailable) {
     registerAppTool(server, t.name, { ...config, _meta: { ui: { resourceUri: widgetUri(t.widget) } } }, cb as never);
   } else {
     server.registerTool(t.name, config, cb as never);

@@ -4,7 +4,7 @@ RUN corepack enable
 WORKDIR /app
 COPY . .
 RUN pnpm install --frozen-lockfile
-RUN pnpm --filter "./packages/*" build && pnpm --filter @nana/server build
+RUN pnpm --filter "./packages/*" build && pnpm --filter @nana/widgets build && pnpm --filter @nana/server build
 ENV NODE_ENV=production
 # Migrations first; the app refuses to start if its env is invalid (packages/config).
 CMD ["sh", "-c", "node packages/db/dist/migrate.js && node apps/server/dist/index.js"]

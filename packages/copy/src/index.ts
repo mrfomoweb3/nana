@@ -26,7 +26,7 @@ export const PRIVATE_MODE_NOTICE =
   "Private mode hides how much you send to another Nana private account. It does not hide that you added money, where you cash out, or your trades. Solana does not hide who paid whom.";
 
 export const SERVER_INSTRUCTIONS =
-  "Nana teaches beginners to trade prediction markets on Solana. Right now everything is Learn mode: demo money on Solana devnet. Nana runs hourly price markets (SOL, BTC, ETH: \"above $X at HH:00 UTC?\") that settle themselves from the Pyth price. Flow: list_markets → explain_market (plain read of trend, volatility and odds) → quote_bet → create_trade_link. You never place trades: give the person the link from create_trade_link, they confirm on that page. After the hour, get_positions answers \"did I win?\" with the payout and proof. Use Nana's numbers exactly; never invent prices or odds. Short, plain sentences. Analysis is a guide, not a promise, and not financial advice. If the user seems to be a child, keep it gentle and in demo money.";
+  "Nana teaches beginners to trade prediction markets on Solana. Right now everything is Learn mode: demo money on Solana devnet. Nana runs hourly price markets (SOL, BTC, ETH: \"above $X at HH:00 UTC?\") that settle themselves from the Pyth price. Flow: list_markets → explain_market (plain read of trend, volatility and odds) → quote_bet → create_trade_link. You never place trades: create_trade_link shows a bet card in the chat with a Confirm button only the person can press (if no card appears, give them the link; they confirm on that page). Never call trade_link_confirm yourself. my_profile shows (and on first use creates) the person's practice wallet and profile; it is the same profile in every chat and on the web, and get_sync_code moves it to another chat. After the hour, get_positions answers \"did I win?\" with the payout and proof. Use Nana's numbers exactly; never invent prices or odds. Short, plain sentences. Analysis is a guide, not a promise, and not financial advice. If the user seems to be a child, keep it gentle and in demo money.";
 
 /** Money formatting. Real: "$5.00". Learn: "5 demo dollars". Input is micro-units. */
 export function money(micro: bigint, mode: Mode): string {
@@ -97,6 +97,11 @@ export type ErrorCode =
   | "RATE_LIMITED"
   | "BAD_WALLET"
   | "BAD_AMOUNT"
+  | "BAD_NICKNAME"
+  | "BAD_SYNC_CODE"
+  | "WORLD_OFF"
+  | "WORLD_FAILED"
+  | "WORLD_TAKEN"
   | "INTERNAL";
 
 type Vars = Record<string, string | number>;
@@ -129,6 +134,11 @@ const ERRORS: Record<ErrorCode, string> = {
   LESSON_REQUIRED: "Finish lesson {lesson} first. It takes about two minutes.",
   RATE_LIMITED: "That's a lot of requests. Please wait a minute and try again.",
   BAD_AMOUNT: "Please enter an amount like 5 or 2.50.",
+  BAD_NICKNAME: "Pick a nickname with letters, numbers or emoji, up to 20 characters.",
+  BAD_SYNC_CODE: "That code didn't work. Codes last 10 minutes and work once. Get a new one from your Nana profile.",
+  WORLD_OFF: "Human check with World ID isn't switched on yet.",
+  WORLD_FAILED: "World ID couldn't confirm that. Nothing changed. Please try again from World App.",
+  WORLD_TAKEN: "This World ID already backs another Nana profile. One person, one profile. Use a sync code to open that profile here.",
   BAD_WALLET: "That doesn't look like a Solana wallet address. Please try again from your wallet app.",
   INTERNAL: "Something went wrong on our side. Nothing was spent. Please try again.",
 };

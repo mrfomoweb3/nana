@@ -55,6 +55,20 @@ export function formatSignedLearn(micro: bigint): string {
 
 /** Pure ranking logic: aggregates per-(user, market, side) Learn rows into top N ranked entries. */
 export function rankLeaderboard(positions: readonly LeaderboardPositionRow[], limit = 20): LeaderboardRow[] {
+  return rankAll(positions)
+    .slice(0, Math.max(0, limit))
+    .map((u, i) => ({
+      rank: i + 1,
+      name: leaderboardDisplayName(u.userId, u.userType, u.nickname),
+      pnl: u.pnl,
+      pnlText: formatSignedLearn(u.pnl),
+      bets: u.bets,
+      wins: u.wins,
+    }));
+}
+
+/** Every ranked player (with ids, server-side only), best first. */
+function rankAll(positions: readonly LeaderboardPositionRow[]) {
   const byUser = new Map<
     string,
     { userId: string; userType: AccountType; nickname: string; pnl: bigint; bets: number; wins: number; seenBets: Set<string>; seenWins: Set<string> }
@@ -98,20 +112,23 @@ export function rankLeaderboard(positions: readonly LeaderboardPositionRow[], li
       if (b.wins !== a.wins) return b.wins - a.wins;
       if (b.bets !== a.bets) return b.bets - a.bets;
       return a.userId.localeCompare(b.userId);
-    })
-    .slice(0, Math.max(0, limit))
-    .map((u, i) => ({
-      rank: i + 1,
-      name: leaderboardDisplayName(u.userId, u.userType, u.nickname),
-      pnl: u.pnl,
-      pnlText: formatSignedLearn(u.pnl),
-      bets: u.bets,
-      wins: u.wins,
-    }));
+    });
 }
 
 /** Query Postgres and return the top `limit` Learn leaderboard entries. */
 export async function getLeaderboard(d: Deps, limit = 20): Promise<LeaderboardSnapshot> {
+  return { asOf: d.now().toISOString(), rows: rankLeaderboard(await loadPositions(d), limit) };
+}
+
+/** One person's own numbers and place on the board (rank null until their first bet). For the profile. */
+export async function leaderboardStanding(d: Deps, userId: string): Promise<{ bets: number; wins: number; pnl: bigint; pnlText: string; rank: number | null; players: number }> {
+  const all = rankAll(await loadPositions(d));
+  const i = all.findIndex((u) => u.userId === userId);
+  const me = i >= 0 ? all[i]! : null;
+  return { bets: me?.bets ?? 0, wins: me?.wins ?? 0, pnl: me?.pnl ?? 0n, pnlText: formatSignedLearn(me?.pnl ?? 0n), rank: me ? i + 1 : null, players: all.length };
+}
+
+async function loadPositions(d: Deps): Promise<LeaderboardPositionRow[]> {
   const rows = await d.db
     .select({
       userId: trades.userId,
@@ -132,7 +149,7 @@ export async function getLeaderboard(d: Deps, limit = 20): Promise<LeaderboardSn
     .where(and(eq(trades.mode, "learn"), isNull(users.deletedAt)))
     .groupBy(trades.userId, users.type, users.nickname, trades.marketId, trades.side, markets.status, markets.outcome);
 
-  const positions: LeaderboardPositionRow[] = rows.map((r) => ({
+  return rows.map((r) => ({
     userId: r.userId,
     userType: r.userType,
     nickname: r.nickname,
@@ -145,9 +162,4 @@ export async function getLeaderboard(d: Deps, limit = 20): Promise<LeaderboardSn
     marketStatus: r.marketStatus,
     marketOutcome: r.marketOutcome,
   }));
-
-  return {
-    asOf: d.now().toISOString(),
-    rows: rankLeaderboard(positions, limit),
-  };
 }

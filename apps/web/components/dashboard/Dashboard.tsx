@@ -6,13 +6,33 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { money, web } from "@nana/copy";
+import { WorldVerify } from "./WorldVerify";
 import { authClient } from "@/lib/auth-client";
 import { SiteNav } from "@/components/Site";
 
 const D = web.dashboard;
+const P = web.profile;
 const fill = (s: string, v: Record<string, string>) => s.replace(/\{(\w+)\}/g, (_, k: string) => v[k] ?? "");
 
-type Me = { nickname: string; type: string; realReady: boolean; realAvailable: boolean; demo: { wallet: string; balance: string; balanceText: string; start: number } };
+type Me = {
+  nickname: string;
+  type: "guest" | "adult" | "learner_child" | "admin";
+  realReady: boolean;
+  realAvailable: boolean;
+  demo: { wallet: string; balance: string; balanceText: string; start: number };
+  profile?: {
+    synced: "email" | "code";
+    email: string | null;
+    memberSince: string;
+    explorer: string;
+    inPositionsText: string;
+    openBets: number;
+    stats: { bets: number; wins: number; pnl: string; pnlText: string; rank: number | null; players: number };
+    human?: boolean;
+    worldAvailable?: boolean;
+  };
+};
+type Tab = "trade" | "positions" | "history" | "sync";
 type Market = { id: string; question: string; asset: string | null; yes: number | null; closesText: string; yesMeans: string; noMeans: string };
 type Position = { marketId: string; question: string; side: "yes" | "no"; shares: string; cost: string; value: string; costText: string; valueText: string; pnlText: string; pnlUp: boolean; closesText: string; status: "open" | "closed" | "won" | "lost" };
 type Activity = { id: string; question: string | null; side: string; kind: "buy" | "sell" | "claim"; amountText: string; shares: string; explorer: string; at: string };
@@ -198,6 +218,118 @@ function TradePanel({ market, onDone }: { market: Market | null; onDone: () => v
   );
 }
 
+function Avatar({ name }: { name: string }) {
+  return (
+    <span aria-hidden className="grid size-16 shrink-0 place-items-center rounded-full bg-gradient-to-br from-learn to-[#60a5fa] text-2xl font-bold text-black sm:size-20 sm:text-3xl">
+      {[...name.trim()].slice(0, 2).join("").toUpperCase() || "N"}
+    </span>
+  );
+}
+
+function Nickname({ name, onSaved }: { name: string; onSaved: (n: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(name);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!editing)
+    return (
+      <div className="flex flex-wrap items-baseline gap-3">
+        <h1 className="text-fade font-[family-name:var(--font-display)] text-[clamp(2.2rem,5.5vw,3.6rem)] font-light leading-none tracking-[-0.04em]">{name}</h1>
+        <button type="button" className="text-sm text-fg-2 underline underline-offset-4 hover:text-fg" onClick={() => { setValue(name); setEditing(true); }}>
+          {P.edit}
+        </button>
+      </div>
+    );
+  return (
+    <form
+      className="flex flex-wrap items-center gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        setBusy(true);
+        setError(null);
+        void api<{ nickname: string }>("/me/nickname", { nickname: value })
+          .then((r) => { onSaved(r.nickname); setEditing(false); })
+          .catch((err: Error) => setError(err.message))
+          .finally(() => setBusy(false));
+      }}
+    >
+      <label htmlFor="nick" className="sr-only">{P.nicknameLabel}</label>
+      <input id="nick" autoFocus maxLength={20} value={value} onChange={(e) => setValue(e.target.value)} className="min-h-12 w-64 rounded-2xl border border-line-strong bg-white/[0.04] px-4 text-xl text-fg focus:border-white/40 focus:outline-none" />
+      <button type="submit" className={white} disabled={busy || !value.trim()}>{P.save}</button>
+      <button type="button" className={ghost} onClick={() => setEditing(false)}>{P.cancel}</button>
+      {error ? <p role="alert" className="w-full text-sm text-amber-200">{error}</p> : null}
+    </form>
+  );
+}
+
+function CopyAddress({ address, explorer }: { address: string; explorer: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-2xl border border-line bg-white/[0.03] px-4 py-3">
+      <span className="text-sm text-fg-3">{P.wallet}</span>
+      <code className="min-w-0 break-all font-mono text-sm text-fg">{address}</code>
+      <span className="flex gap-3 text-sm">
+        <button type="button" className="text-fg-2 underline underline-offset-4 hover:text-fg" onClick={() => void navigator.clipboard.writeText(address).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })}>
+          {copied ? P.copied : P.copy}
+        </button>
+        <a href={explorer} target="_blank" rel="noreferrer" className="text-fg-2 underline underline-offset-4 hover:text-fg">Solscan ↗</a>
+      </span>
+    </div>
+  );
+}
+
+function SyncPanel({ me }: { me: Me }) {
+  const [code, setCode] = useState<{ code: string; expiresText: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const prof = me.profile;
+  return (
+    <div className="grid gap-6 lg:grid-cols-2">
+      <div>
+        <h2 className="font-[family-name:var(--font-display)] text-3xl font-light tracking-tight">{P.syncTitle}</h2>
+        <p className="mt-2 max-w-md leading-relaxed text-fg-2">{P.syncSub}</p>
+        {prof?.synced === "email" && prof.email ? <p className="mt-4 text-fg">{fill(P.syncedEmail, { email: prof.email })}</p> : null}
+        <ol className="mt-5 flex flex-col gap-3">
+          {P.steps.map((t, i) => (
+            <li key={t} className="flex gap-3 text-fg-2">
+              <span className="grid size-7 shrink-0 place-items-center rounded-full border border-line-strong text-xs tabular-nums">{i + 1}</span>
+              {t}
+            </li>
+          ))}
+        </ol>
+        <Link href="/connect" className={`${ghost} mt-5`}>{web.nav.connect} →</Link>
+      </div>
+      <div className="flex flex-col items-start justify-center gap-4 rounded-3xl border border-line bg-white/[0.02] p-6">
+        {code ? (
+          <>
+            <p className="text-sm text-fg-3">{P.code}</p>
+            <p className="font-mono text-5xl font-bold tracking-[0.15em] text-fg">{code.code}</p>
+            <p className="text-sm text-fg-2">{fill(P.codeUntil, { time: code.expiresText })}</p>
+          </>
+        ) : (
+          <p className="text-fg-2">{P.syncedCode}</p>
+        )}
+        <button
+          type="button"
+          className={white}
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            setError(null);
+            void api<{ code: string; expiresText: string }>("/me/sync-code", {})
+              .then(setCode)
+              .catch((e: Error) => setError(e.message))
+              .finally(() => setBusy(false));
+          }}
+        >
+          {busy ? P.gettingCode : P.getCode}
+        </button>
+        {error ? <p role="alert" className="text-sm text-amber-200">{error}</p> : null}
+      </div>
+    </div>
+  );
+}
+
 export function Dashboard() {
   const [me, setMe] = useState<Me | null>(null);
   const [markets, setMarkets] = useState<Market[]>([]);
@@ -207,6 +339,7 @@ export function Dashboard() {
   const [note, setNote] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>("trade");
 
   const load = useCallback(async () => {
     try {
@@ -244,15 +377,39 @@ export function Dashboard() {
   const start = BigInt(me.demo.start) * 1_000_000n;
   const canTopUp = BigInt(me.demo.balance) < start;
 
+  const prof = me.profile;
+  const st = prof?.stats;
+  const tabs: [Tab, string][] = [
+    ["trade", D.trade.title],
+    ["positions", D.positions.title],
+    ["history", D.activity.title],
+    ["sync", P.syncTitle],
+  ];
+
   return (
     <main className="flex w-full flex-col gap-2 py-2">
       <section className="card relative isolate overflow-hidden px-5 pb-8 pt-6 sm:px-10">
         <div className="stars pointer-events-none absolute inset-0 -z-10 opacity-50" />
         <SiteNav />
         <div className="mt-10 flex flex-wrap items-end justify-between gap-6">
-          <div>
-            <p className="inline-flex items-center gap-2 rounded-full border border-learn/40 bg-learn/10 px-3 py-1 text-xs font-bold text-learn">{D.learnBadge}</p>
-            <h1 className="text-fade mt-4 font-[family-name:var(--font-display)] text-[clamp(2.4rem,6vw,4rem)] font-light leading-none tracking-[-0.04em]">{fill(D.hello, { name: me.nickname })}</h1>
+          <div className="flex min-w-0 items-center gap-5">
+            <Avatar name={me.nickname} />
+            <div className="min-w-0">
+              <div className="mb-3 flex flex-wrap gap-2">
+                <span className="inline-flex items-center gap-2 rounded-full border border-learn/40 bg-learn/10 px-3 py-1 text-xs font-bold text-learn">{D.learnBadge}</span>
+                <span className="inline-flex items-center rounded-full border border-line-strong px-3 py-1 text-xs text-fg-2">{P.badges[me.type] ?? me.type}</span>
+                {prof?.human ? (
+                  <span className="inline-flex items-center rounded-full border border-learn/40 bg-learn/10 px-3 py-1 text-xs font-bold text-learn">{P.human.badge}</span>
+                ) : null}
+              </div>
+              <Nickname name={me.nickname} onSaved={(n) => setMe({ ...me, nickname: n })} />
+              {prof ? <p className="mt-2 text-sm text-fg-3">{fill(P.since, { date: prof.memberSince.slice(0, 10) })}</p> : null}
+              {prof && !prof.human && prof.worldAvailable ? (
+                <div className="mt-3">
+                  <WorldVerify onVerified={() => void load()} />
+                </div>
+              ) : null}
+            </div>
           </div>
           <div className="text-right">
             <p className="text-sm text-fg-3">{D.balance}</p>
@@ -283,21 +440,37 @@ export function Dashboard() {
             </div>
           </div>
         </div>
-        <p className="mt-4 text-sm text-fg-3">
-          {D.wallet}:{" "}
-          <a className="font-mono underline-offset-4 hover:underline" href={`https://solscan.io/account/${me.demo.wallet}?cluster=devnet`} target="_blank" rel="noreferrer">
-            {me.demo.wallet.slice(0, 4)}…{me.demo.wallet.slice(-4)} ↗
-          </a>
-        </p>
+        <div className="mt-6">
+          <CopyAddress address={me.demo.wallet} explorer={prof?.explorer ?? `https://solscan.io/account/${me.demo.wallet}?cluster=devnet`} />
+        </div>
         {note ? <p role="status" className="mt-3 text-sm text-fg-2">{note}</p> : null}
       </section>
 
-      <section aria-label="Totals" className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <section aria-label="Totals" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
         <Stat k={D.stats.positions} v={money(totals.value, "learn")} />
         <Stat k={D.stats.pnl} v={money(totals.pnl, "learn")} tone={totals.pnl > 0n ? "up" : totals.pnl < 0n ? "down" : undefined} />
-        <Stat k={D.stats.trades} v={String(history.length)} />
+        <Stat k={P.stats.record} v={st ? fill(P.record, { wins: String(st.wins), bets: String(st.bets) }) : "—"} />
+        <Stat k={D.stats.total} v={st?.pnlText ?? "—"} tone={st?.pnlText.startsWith("+") ? "up" : st?.pnlText.startsWith("-") ? "down" : undefined} />
+        <Stat k={P.stats.rank} v={st?.rank ? fill(P.rankOf, { rank: String(st.rank), players: String(st.players) }) : P.noRank} />
       </section>
 
+      <nav aria-label="Dashboard" className="card sticky top-2 z-10 flex gap-1 overflow-x-auto p-1.5" role="tablist">
+        {tabs.map(([k, label]) => (
+          <button
+            key={k}
+            type="button"
+            role="tab"
+            aria-selected={tab === k}
+            onClick={() => setTab(k)}
+            className={`min-h-11 shrink-0 rounded-full px-5 text-sm font-bold transition-colors ${tab === k ? "bg-white text-black" : "text-fg-2 hover:text-fg"}`}
+          >
+            {label}
+            {k === "positions" && positions.length ? <span className="ml-1.5 tabular-nums opacity-60">{positions.length}</span> : null}
+          </button>
+        ))}
+      </nav>
+
+      {tab === "trade" ? (
       <div className="grid items-start gap-2 lg:grid-cols-[1.1fr_1fr]">
         <section aria-labelledby="mk-h" className="card p-5 sm:p-7">
           <h2 id="mk-h" className="font-[family-name:var(--font-display)] text-3xl font-light tracking-tight">{D.markets.title}</h2>
@@ -326,7 +499,7 @@ export function Dashboard() {
           )}
         </section>
 
-        <div className="flex flex-col gap-2 lg:sticky lg:top-2">
+        <div className="flex flex-col gap-2 lg:sticky lg:top-20">
           <section aria-labelledby="tr-h" className="card p-5 sm:p-7">
             <h2 id="tr-h" className="mb-4 font-[family-name:var(--font-display)] text-3xl font-light tracking-tight">{D.trade.title}</h2>
             <TradePanel market={selected} onDone={() => void load()} />
@@ -340,7 +513,9 @@ export function Dashboard() {
         </div>
       </div>
 
-      <div className="grid items-start gap-2 lg:grid-cols-2">
+      ) : null}
+
+      {tab === "positions" ? (
         <section aria-labelledby="ps-h" className="card p-5 sm:p-7">
           <h2 id="ps-h" className="font-[family-name:var(--font-display)] text-3xl font-light tracking-tight">{D.positions.title}</h2>
           {!positions.length ? (
@@ -394,7 +569,9 @@ export function Dashboard() {
             </ul>
           )}
         </section>
+      ) : null}
 
+      {tab === "history" ? (
         <section aria-labelledby="hs-h" className="card p-5 sm:p-7">
           <h2 id="hs-h" className="font-[family-name:var(--font-display)] text-3xl font-light tracking-tight">{D.activity.title}</h2>
           {!history.length ? (
@@ -417,7 +594,13 @@ export function Dashboard() {
             </ul>
           )}
         </section>
-      </div>
+      ) : null}
+
+      {tab === "sync" ? (
+        <section className="card p-5 sm:p-7">
+          <SyncPanel me={me} />
+        </section>
+      ) : null}
 
       <p className="px-4 py-4 text-center text-sm text-fg-3">
         <Link href="/connect" className="underline-offset-4 hover:underline">

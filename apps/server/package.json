@@ -27,6 +27,7 @@
     "@nana/db": "workspace:*",
     "@solana/spl-token": "0.4.14",
     "@solana/web3.js": "1.98.4",
+    "@worldcoin/idkit-core": "4.6.0",
     "better-auth": "1.7.29",
     "express": "5.3.0",
     "helmet": "^8.3.0",

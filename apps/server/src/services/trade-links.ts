@@ -64,7 +64,7 @@ export async function createLearnIntent(d: Deps, userId: string, marketId: strin
 
 export type PageQuote = { sharesOut: string; rows: { label: string; value: string; strong?: boolean }[] };
 
-function quoteRows(amountIn: bigint, fee: bigint, sharesOut: bigint): PageQuote["rows"] {
+export function quoteRows(amountIn: bigint, fee: bigint, sharesOut: bigint): PageQuote["rows"] {
   const r = web.approve.rows;
   return [
     { label: r.youPay, value: money(amountIn, "learn"), strong: true },
@@ -74,9 +74,11 @@ function quoteRows(amountIn: bigint, fee: bigint, sharesOut: bigint): PageQuote[
   ];
 }
 
-async function pendingLearn(d: Deps, id: string) {
+/** `ownerId` (in-chat card): the intent must belong to the signed-in person, or it looks like it doesn't exist. */
+async function pendingLearn(d: Deps, id: string, ownerId?: string) {
   const loaded = await loadIntent(d, id);
   if (!loaded || loaded.kind !== "prediction_buy" || loaded.network !== "devnet") throw new LearnError("NOT_FOUND");
+  if (ownerId !== undefined && loaded.userId !== ownerId) throw new LearnError("NOT_FOUND");
   const row = await settleExpiry(d, loaded);
   const gate = payable(row.status, row.expiresAt, d.now());
   if (!gate.ok) throw new LearnError(gate.code);
@@ -87,8 +89,8 @@ async function pendingLearn(d: Deps, id: string) {
 }
 
 /** Fresh numbers for the page (on load and before confirming). */
-export async function requoteIntent(d: Deps, id: string): Promise<PageQuote & { moved: boolean }> {
-  const { row, p, q } = await pendingLearn(d, id);
+export async function requoteIntent(d: Deps, id: string, ownerId?: string): Promise<PageQuote & { moved: boolean }> {
+  const { row, p, q } = await pendingLearn(d, id, ownerId);
   const fresh = await quoteLearnBuy(d, row.userId, p.marketId, p.side, p.amountIn);
   return { sharesOut: fresh.sharesOut.toString(), rows: quoteRows(p.amountIn, fresh.fee, fresh.sharesOut), moved: fresh.sharesOut * 10_000n < q.expectedOut * (10_000n - MOVE_BPS) };
 }
@@ -98,8 +100,8 @@ export type ConfirmResult =
   | { ok: false; code: "PRICE_MOVED"; quote: PageQuote };
 
 /** `seenShares` = the "you get if right" shares the page showed when the person pressed confirm (micro-units). */
-export async function confirmLearnIntent(d: Deps, id: string, seenShares: bigint | null): Promise<ConfirmResult> {
-  const { row, p, q } = await pendingLearn(d, id);
+export async function confirmLearnIntent(d: Deps, id: string, seenShares: bigint | null, ownerId?: string): Promise<ConfirmResult> {
+  const { row, p, q } = await pendingLearn(d, id, ownerId);
   const fresh = await quoteLearnBuy(d, row.userId, p.marketId, p.side, p.amountIn);
   const baseline = seenShares ?? q.expectedOut;
   if (fresh.sharesOut * 10_000n < baseline * (10_000n - MOVE_BPS)) {

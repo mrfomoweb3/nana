@@ -1,0 +1,19 @@
+{
+  "name": "@nana/widgets",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/ext-apps": "2.0.4",
+    "@nana/copy": "workspace:*"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "typescript": "~5.9.3"
+  }
+}

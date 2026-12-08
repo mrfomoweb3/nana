@@ -165,3 +165,53 @@ swap from a derived demo key, resolve, claim; confirm how to get mock USDC (Pred
 
 - **Feasibility:** 100% viable, low CU (~55k CU to settle), zero changes needed to pm-AMM or `@pm-amm/sdk`.
 - **Schedule trade-off:** Building, testing, and deploying a new Anchor Rust program (~200 LOC, ~1.5–2 devnet SOL deploy rent) plus wiring Wormhole/Pyth VAA posting into `apps/server/src/jobs/settle.ts` is ~0.5–1 day of work. Hold until the owner approves; keep current trusted-keeper settlement + published Pyth proofs as the safe V1 path.
+
+## In-chat bet card (MCP Apps) — verified 2026-12-07
+
+- `create_trade_link` now carries `_meta.ui.resourceUri = ui://nana/quote-card.html` (built by `apps/widgets`, served as
+  `text/html;profile=mcp-app`). The card re-quotes on open and confirms on tap through two tools with
+  `_meta.ui.visibility = ["app"]` (`trade_link_quote`, `trade_link_confirm`): hosts hide them from the model, so only the
+  person's tap places a bet. Both check the intent belongs to the signed-in user (else NOT_FOUND).
+- `scripts/card-flow.ts` against a local server on devnet: ALL PASSED — card served, tools app-only, another user's
+  confirm refused, re-quote, confirm placed the bet (tx 5y1cJudc…), second confirm → INTENT_USED, get_positions shows it.
+- Rendered in a local `AppBridge` host (dark, light, done state): handshake, auto-resize and theme all work. Not yet
+  seen inside claude.ai / ChatGPT themselves — check after deploy.
+
+## Profile + cross-chat sync — verified 2026-12-08
+
+- One profile everywhere: the profile IS the Nana account (users row + its practice wallet). New tools `my_profile`
+  (profile card, also "create my wallet": the wallet is made and funded on first use), `set_nickname`, `get_sync_code`.
+- Moving a profile to another chat/browser: one-time 6-character sync code (10 min, one use, sha256-hashed in Better
+  Auth's `verification` table), redeemed at `POST /api/auth/sign-in/sync-code` (custom Better Auth plugin,
+  `apps/server/src/sync-auth.ts`, 5 tries/min). Redeeming sets a session cookie, which also finishes an OAuth flow when
+  a chat app is adding Nana. Dashboard magic links (`/link?code=…`) are a separate code kind so making one never
+  cancels a code someone is typing. Works for guests: no email needed (production has no RESEND_API_KEY).
+- `scripts/profile-flow.ts` against a local server on devnet: ALL PASSED (real anonymous guest → profile, nickname,
+  sync code redeemed once, reuse refused, same wallet). OAuth simulation: a second "chat app" (https redirect URI)
+  signed in with a sync code and got the SAME wallet.
+- `/link?code=…` on the local web build signs in and lands on the restructured dashboard (header with editable
+  nickname + wallet, 5 stats, Trade / Positions / History / "Use this profile in every chat" tabs).
+- Widgets: autoResize alone did not report height changes after a redraw in the local host (the profile card stayed
+  short after the sync code appeared; the bet card stayed tall after Confirm). Fix: `apps/widgets/src/fit.ts` reports
+  the measured height after every render. Verified heights now follow content (profile 650 → 723, bet card 676 → 344).
+  Still to see inside claude.ai / ChatGPT after deploy.
+
+## Partner tech: World ID + Solflare/Phantom — 2026-12-08
+
+- **World ID 4.0 (World): "one human, one profile".** `@worldcoin/idkit` 4.6.0 on the dashboard (IDKitRequestWidget,
+  `proofOfHuman`, v4 proofs only), `@worldcoin/idkit-core` 4.6.0 on the server. API taken from the packages' .d.ts files
+  and docs.world.org/world-id/idkit/integrate. `GET /api/me/world` signs an RP request (`signRequest`, 5 min,
+  signal = user id); `POST /api/me/world` checks action + environment + every `signal_hash == hashSignal(userId)`,
+  forwards the result as-is to `POST {host}/api/v4/verify/{rp_id}`, then stores the nullifier in `world_ids`
+  (PK nullifier+action, unique user+action; migration 0006) and sets `users.human_verified_at`.
+  Badge "✓ Verified human" on the dashboard and the in-chat profile card.
+  - `services/world.test.ts` (4 tests) and `scripts/world-flow.ts` on local Postgres with World's reply faked:
+    ALL PASSED (verify, idempotent re-verify, same human on 2nd profile → WORLD_TAKEN, no swapping World IDs,
+    a proof made for A refused for B).
+  - Over HTTP on the local server: signing works, a bad proof → WORLD_FAILED, dashboard shows the button.
+  - NOT yet verified against World itself: needs our app in developer.world.org (WORLD_APP_ID, WORLD_RP_ID,
+    WORLD_RP_SIGNING_KEY) and a run with the staging simulator (simulator.worldcoin.org, WORLD_ENV=staging).
+- **Solflare + Phantom on phones.** The bet page (`/t/:id`, own-wallet option) offers "Open in Phantom" /
+  "Open in Solflare" when no wallet is injected, using the documented browse deeplinks
+  (`https://phantom.com/ul/browse/<url>?ref=<ref>`, `https://solflare.com/ul/v1/browse/<url>?ref=<ref>`).
+  Desktop Solflare already worked through Wallet Standard auto-detect. Not yet tried on a real phone.

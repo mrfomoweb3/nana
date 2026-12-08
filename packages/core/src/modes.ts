@@ -11,7 +11,12 @@ export type ToolName =
   | "explain_market"
   | "quote_bet"
   | "create_trade_link"
+  | "trade_link_quote"
+  | "trade_link_confirm"
   | "get_positions"
+  | "my_profile"
+  | "set_nickname"
+  | "get_sync_code"
   | "perp_check"
   | "get_quote"
   | "place_prediction"
@@ -42,7 +47,12 @@ export const CHILD_TOOLS: readonly ToolName[] = [
   "explain_market",
   "quote_bet",
   "create_trade_link",
+  "trade_link_quote",
+  "trade_link_confirm",
   "get_positions",
+  "my_profile",
+  "set_nickname",
+  "get_sync_code",
   "perp_check",
   "get_quote",
   "place_prediction",

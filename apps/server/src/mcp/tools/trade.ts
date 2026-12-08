@@ -14,7 +14,7 @@ import { brainCalls } from "@nana/db";
 import { spotPrice } from "../../jobs/price-market.js";
 import { claimForUser, demoBalance, demoWallet, LearnError, learnPositions, learnResults, quoteLearnBuy, topUp } from "../../services/learn.js";
 import { fetchLive, getMarketRow, summarize } from "../../services/markets.js";
-import { createLearnIntent } from "../../services/trade-links.js";
+import { confirmLearnIntent, createLearnIntent, quoteRows, requoteIntent } from "../../services/trade-links.js";
 import { defineTool, type ToolCtx } from "../define.js";
 import { fail, ok } from "../result.js";
 import { candlesFor } from "./chart.js";
@@ -149,8 +149,9 @@ export const createTradeLinkTool = defineTool({
   name: "create_trade_link",
   title: "Make a bet link",
   description:
-    "When the person asks to bet (\"put 5 on yes\"), make a link to a page that shows the bet in plain words, re-checks the price, and lets them confirm with their Nana practice wallet. Give them the link. This never places the bet itself.",
+    "When the person asks to bet (\"put 5 on yes\"), show a bet card in the chat: the bet in plain words, a fresh price check and a Confirm button that only the person can press. Also returns a link to the same check on the web, for apps that can't show the card. This never places the bet itself.",
   kind: "write",
+  widget: "quote-card",
   input: z.object({ market_id: marketArg, side: sideArg, amount: amountArg }),
   run: (a, { d, s }) =>
     guard(async () => {
@@ -160,8 +161,42 @@ export const createTradeLinkTool = defineTool({
       const summary = chat.linkSummary({ side: a.side, pay: learn(amountIn), question: r.market.question, ifRight });
       return ok("learn", chat.link({ url: r.url, summary, until: utcShort(r.expiresAt) }), {
         link: { url: r.url, intentId: r.id, expiresAt: r.expiresAt.toISOString() },
-        bet: { marketId: a.market_id, question: r.market.question, side: a.side, amountIn, fee: r.quote.fee, sharesOut: r.quote.sharesOut, ifRight: (r.quote.sharesOut / 10_000n) * 10_000n, mostLose: amountIn, closesAt: r.market.closesAt.toISOString() },
+        bet: { marketId: a.market_id, question: r.market.question, side: a.side, amountIn, fee: r.quote.fee, sharesOut: r.quote.sharesOut, ifRight: (r.quote.sharesOut / 10_000n) * 10_000n, mostLose: amountIn, closesAt: r.market.closesAt.toISOString(), yesMeans: r.market.yesMeans, noMeans: r.market.noMeans },
+        rows: quoteRows(amountIn, r.quote.fee, r.quote.sharesOut),
       });
+    }),
+});
+
+const intentArg = z.string().uuid().describe("Intent id from create_trade_link");
+
+/** In-chat card only (MCP Apps visibility ["app"]): fresh numbers when the card opens. */
+export const tradeLinkQuoteTool = defineTool({
+  name: "trade_link_quote",
+  title: "Re-check a bet",
+  description: "Used by the bet card to re-check the price before the person confirms. Not for the assistant.",
+  kind: "read",
+  appOnly: true,
+  input: z.object({ intent_id: intentArg }),
+  run: (a, { d, s }) =>
+    guard(async () => {
+      const q = await requoteIntent(d, a.intent_id, s.userId);
+      return ok("learn", [chat.card.checked], { intentId: a.intent_id, quote: q });
+    }),
+});
+
+/** In-chat card only: the person's tap on Confirm. Same rules as /t/:id (2% move check, one use, own bet only). */
+export const tradeLinkConfirmTool = defineTool({
+  name: "trade_link_confirm",
+  title: "Confirm a bet",
+  description: "Pressed by the person on the bet card. Never call this yourself: only the person's tap places a bet.",
+  kind: "write",
+  appOnly: true,
+  input: z.object({ intent_id: intentArg, seen_shares: z.string().regex(/^\d{1,20}$/).optional().describe("Shares the card showed, micro-units") }),
+  run: (a, { d, s }) =>
+    guard(async () => {
+      const r = await confirmLearnIntent(d, a.intent_id, a.seen_shares ? BigInt(a.seen_shares) : null, s.userId);
+      if (!r.ok) return ok("learn", [chat.card.moved], { intentId: a.intent_id, moved: true, quote: r.quote });
+      return ok("learn", [chat.card.done({ shares: r.sharesText, url: r.explorer })], { intentId: a.intent_id, done: true, sig: r.sig, explorer: r.explorer, sharesText: r.sharesText });
     }),
 });
 

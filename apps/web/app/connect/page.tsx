@@ -109,7 +109,7 @@ export default function ConnectPage() {
             <span aria-hidden>🧪 </span>
             {c.kids}
           </p>
-          <Link href="/family" className="inline-flex min-h-11 items-center rounded-full border border-line-strong px-4 text-sm font-bold text-fg hover:bg-white/5">
+          <Link href="/leaderboard" className="inline-flex min-h-11 items-center rounded-full border border-line-strong px-4 text-sm font-bold text-fg hover:bg-white/5">
             {c.kidsLink} <span aria-hidden className="ml-1.5">→</span>
           </Link>
         </div>

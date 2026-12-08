@@ -5,7 +5,8 @@
  *  - cimd(): Client ID Metadata Documents (MCP 2026-07-28 clients).
  *  - Open dynamic client registration too, for clients that still use RFC 7591.
  *  - jwt(): signs access tokens; requireMcpAuth verifies them in-process.
- * Sign-in methods: "Continue as guest" (anonymous) and email one-time code (adults).
+ * Sign-in methods: "Continue as guest" (anonymous), email one-time code (adults), and a Nana sync code
+ * (same profile in another chat or browser, see sync-auth.ts).
  * Every Better Auth user gets a Nana `users` row with the same uuid.
  */
 import { betterAuth } from "better-auth";
@@ -18,6 +19,7 @@ import { sanitizeNickname } from "@nana/core";
 import { authSchema, users, type Db } from "@nana/db";
 import type { Env } from "@nana/config";
 import type pino from "pino";
+import { syncCodePlugin } from "./sync-auth.js";
 
 /** Resend's HTTP API (no SDK). Never logs the address or the code. */
 async function sendOtpEmail(env: Env, to: string, otp: string): Promise<void> {
@@ -68,6 +70,7 @@ export function makeAuth(env: Env, db: Db, log: pino.Logger) {
     plugins: [
       jwt(),
       anonymous(),
+      syncCodePlugin(db),
       emailOTP({
         otpLength: 6,
         expiresIn: 300,
