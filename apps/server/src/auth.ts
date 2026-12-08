@@ -27,7 +27,7 @@ async function sendOtpEmail(env: Env, to: string, otp: string): Promise<void> {
     method: "POST",
     headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
     body: JSON.stringify({
-      from: env.EMAIL_FROM ?? "Nana <onboarding@resend.dev>",
+      from: env.EMAIL_FROM || "Nana <onboarding@resend.dev>", // empty counts as unset
       to,
       subject: `Your Nana code: ${otp}`,
       text: `Your Nana sign-in code is ${otp}. It works for 5 minutes. If you didn't ask for it, ignore this email.`,

@@ -16,12 +16,13 @@ import { and, eq, users, worldIds } from "@nana/db";
 import type { Deps } from "../deps.js";
 import { LearnError } from "./learn.js";
 
-/** Verify hosts per environment (docs.world.org/api-reference/developer-portal/verify, "Servers"). */
-const VERIFY_HOST = {
-  production: "https://developer.world.org",
-  // VERIFY https://docs.world.org/world-id/idkit/integrate (staging host listed in the verify API's servers block)
-  staging: "https://staging-developer.worldcoin.org",
-} as const;
+/**
+ * One verify host for every environment: the environment travels in the body ({ ...result, environment }).
+ * Checked 2026-12-08 with our rp_id: developer.world.org runs the v4 check (fake proof → all_verifications_failed),
+ * while staging-developer.worldcoin.org answers app_not_migrated (it is World's own staging, not for apps).
+ * docs.world.org/world-id/idkit/integrate
+ */
+const VERIFY_HOST = "https://developer.world.org";
 
 type Env = Deps["env"];
 /** The hash World puts in each response for our signal (re-exported for scripts/tests). */
@@ -80,7 +81,7 @@ export async function verifyWorld(d: Deps, userId: string, raw: unknown, fetchFn
   const res = checkWorldResult(raw, { action: env.WORLD_ACTION, environment: env.WORLD_ENV, userId });
   if (!res) throw new LearnError("WORLD_FAILED");
 
-  const url = `${VERIFY_HOST[env.WORLD_ENV]}/api/v4/verify/${encodeURIComponent(env.WORLD_RP_ID!)}`;
+  const url = `${VERIFY_HOST}/api/v4/verify/${encodeURIComponent(env.WORLD_RP_ID!)}`;
   let reply: z.infer<typeof verifyReply> | null = null;
   try {
     const http = await fetchFn(url, {

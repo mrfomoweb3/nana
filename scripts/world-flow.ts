@@ -33,7 +33,7 @@ try {
   const N = String(BigInt(`0x${randomBytes(16).toString("hex")}`));
   const M = String(BigInt(`0x${randomBytes(16).toString("hex")}`));
   check((await code(verifyWorld(d, a!.id, proof(a!.id, N), worldSaysYes))) === "ok", "person A verifies");
-  check(sent!.url === "https://staging-developer.worldcoin.org/api/v4/verify/rp_flow" && sent!.body.environment === "staging", "proof forwarded as-is to World's v4 verify (staging)");
+  check(sent!.url === "https://developer.world.org/api/v4/verify/rp_flow" && sent!.body.environment === "staging", "proof forwarded as-is to World's v4 verify, environment staging in the body");
   const [ua] = await db.select({ h: users.humanVerifiedAt }).from(users).where(eq(users.id, a!.id));
   check(Boolean(ua?.h), "A is marked verified human");
   check((await code(verifyWorld(d, a!.id, proof(a!.id, N), worldSaysYes))) === "ok", "A verifying again is fine");
