@@ -209,8 +209,10 @@ swap from a derived demo key, resolve, claim; confirm how to get mock USDC (Pred
     ALL PASSED (verify, idempotent re-verify, same human on 2nd profile → WORLD_TAKEN, no swapping World IDs,
     a proof made for A refused for B).
   - Over HTTP on the local server: signing works, a bad proof → WORLD_FAILED, dashboard shows the button.
-  - NOT yet verified against World itself: needs our app in developer.world.org (WORLD_APP_ID, WORLD_RP_ID,
-    WORLD_RP_SIGNING_KEY) and a run with the staging simulator (simulator.worldcoin.org, WORLD_ENV=staging).
+  - Our app is registered (rp_id set). Probe with a fake proof: developer.world.org/api/v4/verify/{rp_id} →
+    400 all_verifications_failed (app found, proof checked); staging-developer.worldcoin.org → app_not_migrated.
+    So every environment verifies at developer.world.org with `environment` in the body (fixed in world.ts).
+  - Still to do: a real run with the simulator (simulator.worldcoin.org, WORLD_ENV=staging), then production.
 - **Solflare + Phantom on phones.** The bet page (`/t/:id`, own-wallet option) offers "Open in Phantom" /
   "Open in Solflare" when no wallet is injected, using the documented browse deeplinks
   (`https://phantom.com/ul/browse/<url>?ref=<ref>`, `https://solflare.com/ul/v1/browse/<url>?ref=<ref>`).
